@@ -1,0 +1,44 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+WET_MY_LAWN (WML): ESP32-based irrigation controller (solenoid valves via relays, later weather data and rain/soil-moisture sensors, per-zone irrigation duration calculation). Early stage: currently only low-level drivers plus a demo `app_main`.
+
+Hardware: off-the-shelf eval board "LC-Relay-ESP-32-4R-A2" (ESP32-32E N4, 4x SRD-05VDC-SL-C relays), programmed via ESP-Prog. Fritzing file in `docs/hardware/`. Relay pins: RLY1..4 = GPIO 32, 33, 25, 26.
+
+## Build / flash
+
+ESP-IDF **v6.1**, target `esp32` (local install `C:\esp\v6.1\esp-idf`; a devcontainer based on `espressif/idf` exists in `.devcontainer/`). Run from an ESP-IDF-enabled shell:
+
+```
+idf.py build
+idf.py -p COM7 flash monitor
+idf.py menuconfig          # sdkconfig is gitignored
+```
+
+Debugging: OpenOCD with `interface/ftdi/esp_ftdi.cfg` + `target/esp32.cfg` (ESP-Prog JTAG).
+
+No tests, static analysis, or memory-footprint tooling exist yet (README sections are `_Todo_`). The README mentions `make format` and a `.clangformat` file, but neither exists in the repo yet.
+
+## Architecture
+
+- `main/main.cpp` is **C++**; `app_main` must be `extern "C"`. All components are C and wrap their headers in `extern "C"` guards.
+- Each driver is an ESP-IDF component in `components/<name>/` (`<name>.c`, `include/<name>.h`, `CMakeLists.txt` with `idf_component_register`). New components must be added to `PRIV_REQUIRES` in `main/CMakeLists.txt`.
+- Public API prefix = component name (`io_*`, `led_pwm_*`), types use suffixes `_s` (struct) / `_e` (enum), functions return `esp_err_t`.
+
+### `io` component (GPIO wrapper)
+- Pins are described by `io_config_s` and passed by pointer to every call.
+- Reserved-pin masks in `io.h` (strapping, UART, SPI flash, JTAG, input-only 34–39) guard `io_init()` / `io_cfg()`. `ESP32_WROOM` define selects the SPI-flash mask variant.
+- Interrupts: does **not** use `gpio_install_isr_service`. A single global IRAM ISR (`gpio_isr_register`) reads `GPIO.status`/`status1` directly and pushes the pin number into a **per-pin FreeRTOS queue**. Pins with interrupts must be set up via `io_configure_pin_interrupt()` (creates the queue), not plain `io_cfg()`. Tasks consume events with `io_wait_for_event()`.
+- Known limitations (documented in code): level-triggered interrupts not handled correctly; deconfiguring a pin while a task blocks on its queue is UB; ISR is never unregistered.
+
+### `pwm_led` component (LEDC, work in progress)
+- Deliberately uses **only the LEDC HAL/LL layer** (`hal/ledc_hal.h`, `hal/ledc_ll.h`, `PERIPH_RCC_ATOMIC`), not the `driver/ledc.h` driver API. Keep it that way.
+- Init enables the bus clock and resets the peripheral once (`s_initialized` guard); clock source APB (80 MHz). Timer/channel config and duty setting are still incomplete and the file does not compile yet (prototypes in the header don't match the implementation).
+
+## Conventions
+
+- Commit messages: [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (`feat:`, `fix:`, `docs:` …).
+- Workflow per change: feature branch → build → flash & test on target → static analysis → format (clang-format) → commit → push → PR → merge.
