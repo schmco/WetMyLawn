@@ -10,9 +10,10 @@ Hardware: off-the-shelf eval board "LC-Relay-ESP-32-4R-A2" (ESP32-32E N4, 4x SRD
 
 ## Build / flash
 
-ESP-IDF **v6.1**, target `esp32` (local install `C:\esp\v6.1\esp-idf`; a devcontainer based on `espressif/idf` exists in `.devcontainer/`). Run from an ESP-IDF-enabled shell:
+ESP-IDF **v6.1**, target `esp32` (local install `C:\esp\v6.1\esp-idf`; a devcontainer based on `espressif/idf` exists in `.devcontainer/`). Run from an ESP-IDF-enabled shell. A plain PowerShell has no `idf.py`; load the environment first in the same command (the `export.ps1` in the IDF folder does **not** work here, its Python venv is missing):
 
 ```
+. C:\Espressif\tools\Microsoft.v6.1.PowerShell_profile.ps1
 idf.py build
 idf.py -p COM7 flash monitor
 idf.py menuconfig          # sdkconfig is gitignored
