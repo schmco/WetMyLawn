@@ -37,7 +37,7 @@ No tests, static analysis, or memory-footprint tooling exist yet (README section
 
 ### `pwm_led` component (LEDC, work in progress)
 - Deliberately uses **only the LEDC HAL/LL layer** (`hal/ledc_hal.h`, `hal/ledc_ll.h`, `PERIPH_RCC_ATOMIC`), not the `driver/ledc.h` driver API. Keep it that way.
-- Init enables the bus clock and resets the peripheral once (`s_initialized` guard); clock source APB (80 MHz). Timer/channel config and duty setting are still incomplete and the file does not compile yet (prototypes in the header don't match the implementation).
+- Init enables the bus clock and resets the peripheral once (`s_initialized` guard); clock source APB (80 MHz). Timer and channel config work; GPIO routing and duty update are not implemented yet.
 
 ## Conventions
 

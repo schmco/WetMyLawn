@@ -1,8 +1,10 @@
 #include "io.h"
+#include "esp_private/esp_gpio_reserve.h"
 
 static QueueHandle_t io_evt_queues[SOC_GPIO_PIN_COUNT] = { NULL };
 static gpio_isr_handle_t io_isr_handl = NULL; 
 static bool io_isr_registered = pdFALSE;
+static uint8_t s_pin_owner[SOC_GPIO_PIN_COUNT];
 
 esp_err_t io_init(void)
 {
@@ -57,10 +59,36 @@ esp_err_t io_cfg(const io_config_s *config)
   return err;
 }
 
+esp_err_t io_claim_output_pin(gpio_num_t pin, io_owner_e owner)
+{
+  if (!GPIO_IS_VALID_OUTPUT_GPIO(pin)) return ESP_ERR_INVALID_ARG; // Pin does not exist or is input only (34-39)
+  if ((1ULL << pin) & IO_CFG_RESERVED_MASK) return ESP_ERR_NOT_SUPPORTED; // Pin is reserved (UART, SPI flash, JTAG)
+
+  /* esp_gpio_reserve() sets the bit and returns the mask as it was BEFORE the call.
+  If our bit was already set, someone else owns the pin. Do not revoke in that case,
+  otherwise we would release the other owner's claim. */
+  uint64_t old_rsv_mask = esp_gpio_reserve(1ULL << pin);
+  if (old_rsv_mask & (1ULL << pin)) return ESP_ERR_INVALID_STATE;
+
+  return ESP_OK;
+}
+
+esp_err_t io_release_pin(gpio_num_t pin, io_owner_e owner)
+{
+  if (!GPIO_IS_VALID_GPIO(pin)) return ESP_ERR_INVALID_ARG;
+  if ((1ULL << pin) & IO_CFG_RESERVED_MASK) return ESP_ERR_NOT_SUPPORTED; // Never claimed through io, do not touch
+
+  uint64_t old_rsv_mask = esp_gpio_revoke(1ULL << pin);
+  if (!(old_rsv_mask & (1ULL << pin))) return ESP_ERR_INVALID_STATE; // Pin was not claimed
+
+  return ESP_OK;
+}
+
 esp_err_t io_set_level(const io_config_s *config, uint8_t gpio_state)
 {
-  if (!(config->mode & GPIO_MODE_DEF_OUTPUT))
-    return ESP_ERR_INVALID_ARG;
+  if (!GPIO_IS_VALID_OUTPUT_GPIO(config->pin) || !(config->mode & GPIO_MODE_DEF_OUTPUT)) return ESP_ERR_INVALID_ARG;
+  if (config->owner == IO_OWNER_NONE) return ESP_ERR_INVALID_ARG;
+  if (s_pin_owner[config->pin] != config->owner) return ESP_ERR_INVALID_STATE;
   return gpio_set_level(config->pin, gpio_state);
 }
 

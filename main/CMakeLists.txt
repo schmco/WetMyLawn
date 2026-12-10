@@ -1,3 +1,3 @@
 idf_component_register(SRCS "main.cpp"
                     INCLUDE_DIRS "."
-                    PRIV_REQUIRES io)
+                    PRIV_REQUIRES io pwm_led)

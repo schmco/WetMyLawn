@@ -23,6 +23,7 @@ io_config_s PIN_LED1 = {
     .pull_down = GPIO_PULLDOWN_DISABLE,
     .pull_up = GPIO_PULLUP_DISABLE,
     .intr_type = GPIO_INTR_DISABLE,
+    .owner = IO_OWNER_APP,
 };
 
 io_config_s PIN_INTR = {
@@ -31,9 +32,10 @@ io_config_s PIN_INTR = {
     .pull_down = GPIO_PULLDOWN_DISABLE,
     .pull_up = GPIO_PULLUP_ENABLE,
     .intr_type = GPIO_INTR_POSEDGE,
+    .owner = IO_OWNER_APP,
 };
 
-io_config_s PIN_RLY1 = {GPIO_NUM_32, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE};
+io_config_s PIN_RLY1 = {GPIO_NUM_32, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
 
 static const uint32_t sleep_time_ms = 1000;
 

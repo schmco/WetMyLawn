@@ -1,0 +1,85 @@
+#ifndef PWM_LED_H
+#define PWM_LED_H
+
+#include "hal/ledc_hal.h"
+#include "hal/ledc_ll.h"
+#include "hal/ledc_periph.h"
+#include "esp_private/periph_ctrl.h"
+#include "io.h"
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    PWM_HIGH_SPEED_MODE = 0,
+    PWM_LOW_SPEED_MODE,
+}pwm_spd_md_e;
+
+typedef enum {
+    PWM_TMR_0 = 0,
+    PWM_TMR_1,
+    PWM_TMR_2,
+    PWM_TMR_3,
+}pwm_tmr_nmbr_e;
+
+typedef enum {
+    PWM_CHNL_0 = 0,
+    PWM_CHNL_1,
+    PWM_CHNL_2,
+    PWM_CHNL_3,
+    PWM_CHNL_4,
+    PWM_CHNL_5,
+    PWM_CHNL_6,
+    PWM_CHNL_7,
+}pwm_chnl_nmbr_e;
+
+typedef enum {
+    PWM_DUTY_RES_1_BIT = 1,
+    PWM_DUTY_RES_2_BIT,
+    PWM_DUTY_RES_3_BIT,
+    PWM_DUTY_RES_4_BIT,
+    PWM_DUTY_RES_5_BIT,
+    PWM_DUTY_RES_6_BIT,
+    PWM_DUTY_RES_7_BIT,
+    PWM_DUTY_RES_8_BIT,
+    PWM_DUTY_RES_9_BIT,
+    PWM_DUTY_RES_10_BIT,
+    PWM_DUTY_RES_11_BIT,
+    PWM_DUTY_RES_12_BIT,
+    PWM_DUTY_RES_13_BIT,
+    PWM_DUTY_RES_14_BIT,
+    PWM_DUTY_RES_15_BIT,
+    PWM_DUTY_RES_16_BIT,
+    PWM_DUTY_RES_17_BIT,
+    PWM_DUTY_RES_18_BIT,
+    PWM_DUTY_RES_19_BIT,
+    PWM_DUTY_RES_MAX_BIT,
+}pwm_duty_res_e;
+
+typedef struct {
+    pwm_spd_md_e   speed_mode;
+    pwm_tmr_nmbr_e timer;
+    uint32_t       pwm_freq_hz;
+    pwm_duty_res_e duty_res;
+} pwm_led_tmr_s;
+
+typedef struct {
+    gpio_num_t      pin;
+    pwm_spd_md_e    speed_mode;
+    pwm_tmr_nmbr_e  timer;
+    pwm_chnl_nmbr_e chnl;
+    uint32_t        hpoint;
+} pwm_led_chnl_s;
+
+esp_err_t pwm_led_init(void);
+esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_cfg);
+esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_cfg);
+esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_cfg, uint32_t duty);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* PWM_LED_H */
