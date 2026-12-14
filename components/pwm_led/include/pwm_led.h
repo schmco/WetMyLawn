@@ -68,6 +68,9 @@ typedef struct {
     pwm_spd_md_e speed_mode;
     pwm_tmr_nmbr_e timer;
     pwm_chnl_nmbr_e chnl;
+    /*Each channel compares counter == hpoint: the output goes high.
+    counter == hpoint + duty: the output goes low again.
+    hpoint allows for a phase shift between several channels on the same timer, so the current peak is spread out.*/
     uint32_t hpoint;
 } pwm_led_chnl_s;
 
@@ -85,6 +88,16 @@ esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_tmr_cfg);
  *         ESP_ERR_NOT_SUPPORTED  for a reserved pin (UART; JTAG; SPI flash)
  */
 esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg);
+
+/**
+ * Sets the duty cycle on a pwm_led configured pin.
+ * Duty in [0, 2^duty_res], 2^duty_res = 100 %
+ *
+ * @return ESP_OK                 on success
+ *         ESP_ERR_INVALID_ARG    NULL config, an invalid timer, an invalid speed mode, an invalid channel,
+ *                                duty out of range
+ *         ESP_ERR_INVALID_STATE  timer not configured, channel not configured, no pin or timer binding.
+ */
 esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty);
 
 #ifdef __cplusplus

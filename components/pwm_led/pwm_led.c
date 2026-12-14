@@ -18,6 +18,7 @@ static bool s_low_speed_clk_sel_initialized = false;
 static ledc_hal_context_t s_ledc_hal;
 static uint8_t s_tmr_res[PWM_LED_NUM_MODE][PWM_LED_NUM_TMR];
 static gpio_num_t s_chnl_pin[PWM_LED_NUM_MODE][PWM_LED_NUM_CHNL];
+static portMUX_TYPE s_pwm_led_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static uint32_t pwm_led_calc_div(uint32_t src_hz, uint32_t freq_hz, uint32_t duty_res)
 {
@@ -137,6 +138,7 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
         return err;
     }
 
+    portENTER_CRITICAL(&s_pwm_led_lock);
     ledc_hal_set_hpoint(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, pwm_chnl_cfg->hpoint);
     ledc_hal_set_duty_int_part(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, DUTY_AT_CFG_TM);
     ledc_hal_set_fade_param(
@@ -149,6 +151,7 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
     if (pwm_chnl_cfg->speed_mode == PWM_LOW_SPEED_MODE) {
         ledc_hal_ls_channel_update(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl);
     }
+    portEXIT_CRITICAL(&s_pwm_led_lock);
 
     err = gpio_matrix_output(pwm_chnl_cfg->pin,
                              ledc_periph_signal[0].speed_mode[pwm_chnl_cfg->speed_mode].sig_out_idx[pwm_chnl_cfg->chnl],
@@ -178,12 +181,12 @@ esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty)
     if (pwm_chnl_cfg == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (pwm_chnl_cfg->speed_mode >= PWM_LED_NUM_MODE) {
+    if (pwm_chnl_cfg->speed_mode >= PWM_LED_NUM_MODE || pwm_chnl_cfg->timer >= PWM_LED_NUM_TMR ||
+        pwm_chnl_cfg->chnl >= PWM_LED_NUM_CHNL) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (pwm_chnl_cfg->timer >= PWM_LED_NUM_TMR) {
-        return ESP_ERR_INVALID_ARG;
-    }
+
+    /*TODO: res is read from the caller. Should be stored in chnl_config s_chnl_tmr[mode][chnl] an read from ther*/
     uint8_t res = s_tmr_res[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->timer];
     if (res == 0) {
         return ESP_ERR_INVALID_STATE; /*No Check for s_initilazied, since res implies a succesfull initialization*/
@@ -191,5 +194,23 @@ esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty)
     if (duty > (1u << res)) {
         return ESP_ERR_INVALID_ARG; /*2^res allowed -> 100% duty*/
     }
+
+    if (pwm_chnl_cfg->pin == GPIO_NUM_NC ||
+        s_chnl_pin[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl] != pwm_chnl_cfg->pin) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    portENTER_CRITICAL(&s_pwm_led_lock);
+    ledc_hal_set_duty_int_part(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, duty);
+    ledc_hal_set_fade_param(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, 0, 1, 1, 0,
+                            1); // dir=up, cycle=1, scale=0, num=1 -> "no fade"
+    ledc_hal_set_sig_out_en(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, true);
+    ledc_hal_set_duty_start(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl);
+    // low speed only:
+    if (pwm_chnl_cfg->speed_mode == PWM_LOW_SPEED_MODE) {
+        ledc_hal_ls_channel_update(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl);
+    }
+    portEXIT_CRITICAL(&s_pwm_led_lock);
+
     return ESP_OK;
 }
