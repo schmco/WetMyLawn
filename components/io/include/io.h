@@ -20,44 +20,36 @@ extern "C" {
 
 #define ESP32_WROOM
 
-static const uint64_t IO_STRAPPING_MASK = 
-    (1ULL << 0) | (1ULL << 2) | (1ULL << 5) | (1ULL << 12) | (1ULL << 15); //Strapping Pins
+static const uint64_t IO_STRAPPING_MASK =
+    (1ULL << 0) | (1ULL << 2) | (1ULL << 5) | (1ULL << 12) | (1ULL << 15); // Strapping Pins
 
-static const uint64_t IO_UART_MASK = 
-    (1ULL << 1) | (1ULL << 3); // UART
+static const uint64_t IO_UART_MASK = (1ULL << 1) | (1ULL << 3); // UART
 
 #ifdef ESP32_WROOM
-static const uint64_t IO_SPIFLASH_MASK = 
-    (0x3FULL << 6);  // 6-11 SPI flash
+static const uint64_t IO_SPIFLASH_MASK = (0x3FULL << 6); // 6-11 SPI flash
 #else
-static const uint64_t IO_SPIFLASH_MASK = 
-    (0x3FULL << 6) | (0x3ULL << 16);  // 6-11 & 16/17 SPI flash
+static const uint64_t IO_SPIFLASH_MASK = (0x3FULL << 6) | (0x3ULL << 16); // 6-11 & 16/17 SPI flash
 #endif
-static const uint64_t IO_JTAG_MASK = 
-    (0xFULL << 12);    // 12-15 JTAG
+static const uint64_t IO_JTAG_MASK = (0xFULL << 12); // 12-15 JTAG
 
-static const uint64_t IO_INIT_RESERVED_MASK = 
-    IO_STRAPPING_MASK | IO_UART_MASK | IO_SPIFLASH_MASK | IO_JTAG_MASK;
+static const uint64_t IO_INIT_RESERVED_MASK = IO_STRAPPING_MASK | IO_UART_MASK | IO_SPIFLASH_MASK | IO_JTAG_MASK;
 
-static const uint64_t IO_CFG_RESERVED_MASK = 
-    IO_UART_MASK | IO_SPIFLASH_MASK | IO_JTAG_MASK;   
+static const uint64_t IO_CFG_RESERVED_MASK = IO_UART_MASK | IO_SPIFLASH_MASK | IO_JTAG_MASK;
 
-static const uint64_t IO_INPUT_ONLY = 
-    (0x3FULL << 34);    // 34-39 Input Only
+static const uint64_t IO_INPUT_ONLY = (0x3FULL << 34); // 34-39 Input Only
 
-
-typedef enum{
+typedef enum {
     IO_SELECT_GPIO,
     IO_SELECT_ADC,
     IO_SELECT_RTC,
     IO_SELECT_INTR,
-}io_select_e;
+} io_select_e;
 
 typedef enum {
-    IO_OWNER_NONE = 0, /* Free GPIO, no registered User*/
+    IO_OWNER_NONE = 0,     /* Free GPIO, no registered User*/
     IO_OWNER_UNKNOWN_USER, /*GPIO is used by unknown module*/
-    IO_OWNER_APP, /* GPIO use from main / application */
-    IO_OWNER_PWM_LED, 
+    IO_OWNER_APP,          /* GPIO use from main / application */
+    IO_OWNER_PWM_LED,
 } io_owner_e;
 
 typedef struct {
@@ -67,7 +59,7 @@ typedef struct {
     gpio_pullup_t pull_up;
     gpio_int_type_t intr_type;
     io_owner_e owner;
-}io_config_s;
+} io_config_s;
 
 /**
  * Resets all usable pins to their default state.
@@ -81,8 +73,9 @@ esp_err_t io_init(void);
 
 /**
  * Owner must be set during pin configuration
- * 
- * @return ESP_ERR_INVALID_ARG, If owner == IO_OWNER_NONE or IO_OWNER_UNKNOWN_USER, config NULL, config contains invalid pin, pin is input only but set to output, function is called directly to configure a interrupt pin. 
+ *
+ * @return ESP_ERR_INVALID_ARG, If owner == IO_OWNER_NONE or IO_OWNER_UNKNOWN_USER, config NULL, config contains invalid
+ * pin, pin is input only but set to output, function is called directly to configure a interrupt pin.
  *         ESP_ERR_NOT_SUPPORTED, if the pin is not available (e.g. SPI, JTAG etc. )
  *         ESP_ERR_INVALID_STATE, Pin has an event queue registered. Deconfigure pin first!
  */
@@ -124,11 +117,11 @@ esp_err_t io_claim_pin(gpio_num_t pin, io_owner_e owner);
 /**
  * Release a pin claimed with io_claim_pin().
  * Only the owner of the claim may call this. Does change the pin configuration since release resets the pin.
- * 
+ *
  * @return ESP_OK on success
  *         ESP_ERR_INVALID_ARG if the pin does not exist, owner == IO_OWNER_NONE or IO_OWNER_UNKNOWN_USER,
  *         ESP_ERR_INVALID_STATE if owner does not equal the stored owner
- *         ESP_ERR_NOT_SUPPORTED if the pin is in IO_CFG_RESERVED_MASK    
+ *         ESP_ERR_NOT_SUPPORTED if the pin is in IO_CFG_RESERVED_MASK
  */
 esp_err_t io_release_pin(gpio_num_t pin, io_owner_e owner);
 
@@ -149,10 +142,9 @@ io_owner_e io_get_pin_owner(gpio_num_t pin);
  *       Calling it from one task during init is safe.
  *
  * @return ESP_OK on success
- *         ESP_ERR_INVALID_ARG if config NULL, config contains invalid pin, pin is not set as input, intr_type is set to GPIO_INTR_DISABLE,
- *                             owner == IO_OWNER_NONE or IO_OWNER_UNKNOWN_USER
- *         ESP_ERR_NO_MEM if there is not enough memory for the requested queue length
- *         ESP_ERR_INVALID_STATE if an event queue already exists or another user owns the pin
+ *         ESP_ERR_INVALID_ARG if config NULL, config contains invalid pin, pin is not set as input, intr_type is set to
+ * GPIO_INTR_DISABLE, owner == IO_OWNER_NONE or IO_OWNER_UNKNOWN_USER ESP_ERR_NO_MEM if there is not enough memory for
+ * the requested queue length ESP_ERR_INVALID_STATE if an event queue already exists or another user owns the pin
  *         ESP_ERR_NOT_SUPPORTED if the pin is reserved
  *         ESP_ERR_NOT_FOUND if the ISR registration failed
  */

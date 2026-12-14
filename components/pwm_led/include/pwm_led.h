@@ -15,14 +15,14 @@ extern "C" {
 typedef enum {
     PWM_HIGH_SPEED_MODE = 0,
     PWM_LOW_SPEED_MODE,
-}pwm_spd_md_e;
+} pwm_spd_md_e;
 
 typedef enum {
     PWM_TMR_0 = 0,
     PWM_TMR_1,
     PWM_TMR_2,
     PWM_TMR_3,
-}pwm_tmr_nmbr_e;
+} pwm_tmr_nmbr_e;
 
 typedef enum {
     PWM_CHNL_0 = 0,
@@ -33,7 +33,7 @@ typedef enum {
     PWM_CHNL_5,
     PWM_CHNL_6,
     PWM_CHNL_7,
-}pwm_chnl_nmbr_e;
+} pwm_chnl_nmbr_e;
 
 typedef enum {
     PWM_DUTY_RES_1_BIT = 1,
@@ -56,21 +56,21 @@ typedef enum {
     PWM_DUTY_RES_18_BIT,
     PWM_DUTY_RES_19_BIT,
     PWM_DUTY_RES_MAX_BIT,
-}pwm_duty_res_e;
+} pwm_duty_res_e;
 
 typedef struct {
-    pwm_spd_md_e   speed_mode;
+    pwm_spd_md_e speed_mode;
     pwm_tmr_nmbr_e timer;
-    uint32_t       pwm_freq_hz;
+    uint32_t pwm_freq_hz;
     pwm_duty_res_e duty_res;
 } pwm_led_tmr_s;
 
 typedef struct {
-    gpio_num_t      pin;
-    pwm_spd_md_e    speed_mode;
-    pwm_tmr_nmbr_e  timer;
+    gpio_num_t pin;
+    pwm_spd_md_e speed_mode;
+    pwm_tmr_nmbr_e timer;
     pwm_chnl_nmbr_e chnl;
-    uint32_t        hpoint;
+    uint32_t hpoint;
 } pwm_led_chnl_s;
 
 esp_err_t pwm_led_init(void);
