@@ -3,6 +3,7 @@
 #include "hal/ledc_ll.h"
 #include "hal/ledc_periph.h"
 #include "esp_private/periph_ctrl.h"
+#include "esp_private/gpio.h"
 
 #define APB_CLOCK               80000000
 #define PWM_LED_DIV_NUM_MAX     (0x3FFFF)
@@ -16,6 +17,7 @@ static bool s_initialized = false;
 static bool s_low_speed_clk_sel_initialized = false;
 static ledc_hal_context_t s_ledc_hal;
 static uint8_t s_tmr_res[PWM_LED_NUM_MODE][PWM_LED_NUM_TMR];
+static gpio_num_t s_chnl_pin[PWM_LED_NUM_MODE][PWM_LED_NUM_CHNL];
 
 static uint32_t pwm_led_calc_div(uint32_t src_hz, uint32_t freq_hz, uint32_t duty_res)
 {
@@ -44,6 +46,12 @@ esp_err_t pwm_led_init(void)
     }
 
     ledc_hal_init(&s_ledc_hal, 0);
+
+    for (int md = 0; md < PWM_LED_NUM_MODE; md++) {
+        for (int chnl = 0; chnl < PWM_LED_NUM_CHNL; chnl++) {
+            s_chnl_pin[md][chnl] = GPIO_NUM_NC;
+        }
+    }
 
     s_initialized = true;
     return ESP_OK;
@@ -92,24 +100,41 @@ esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_tmr_cfg)
 
 esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
 {
-    if (pwm_chnl_cfg == NULL) {
+    if (pwm_chnl_cfg == NULL || !GPIO_IS_VALID_OUTPUT_GPIO(pwm_chnl_cfg->pin)) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (pwm_chnl_cfg->speed_mode >= PWM_LED_NUM_MODE) {
+    if (pwm_chnl_cfg->speed_mode >= PWM_LED_NUM_MODE || pwm_chnl_cfg->timer >= PWM_LED_NUM_TMR ||
+        pwm_chnl_cfg->chnl >= PWM_LED_NUM_CHNL) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (pwm_chnl_cfg->timer >= PWM_LED_NUM_TMR) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (pwm_chnl_cfg->chnl >= PWM_LED_NUM_CHNL) {
-        return ESP_ERR_INVALID_ARG;
-    }
+
+    esp_err_t err = ESP_OK;
+
     uint8_t res = s_tmr_res[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->timer];
     if (res == 0) {
         return ESP_ERR_INVALID_STATE; /*No Check for s_initialized, since res implies a succesful initialization*/
     }
     if (pwm_chnl_cfg->hpoint >= (1u << res)) {
         return ESP_ERR_INVALID_ARG;
+    }
+
+    /*Check if another chanel already has the pin*/
+    for (uint8_t md = 0; md < PWM_LED_NUM_MODE; md++) {
+        for (uint8_t chnl = 0; chnl < PWM_LED_NUM_CHNL; chnl++) {
+            if (chnl == pwm_chnl_cfg->chnl && md == pwm_chnl_cfg->speed_mode) {
+                continue;
+            }
+            if (s_chnl_pin[md][chnl] == pwm_chnl_cfg->pin) {
+                return ESP_ERR_INVALID_STATE;
+            }
+        }
+    }
+
+    /*Check if claim is fresh and claim the pin*/
+    bool fresh_pin_claim = (io_get_pin_owner(pwm_chnl_cfg->pin) != IO_OWNER_PWM_LED);
+    err = io_claim_pin(pwm_chnl_cfg->pin, IO_OWNER_PWM_LED);
+    if (err != ESP_OK) {
+        return err;
     }
 
     ledc_hal_set_hpoint(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, pwm_chnl_cfg->hpoint);
@@ -125,7 +150,27 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
         ledc_hal_ls_channel_update(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl);
     }
 
+    err = gpio_matrix_output(pwm_chnl_cfg->pin,
+                             ledc_periph_signal[0].speed_mode[pwm_chnl_cfg->speed_mode].sig_out_idx[pwm_chnl_cfg->chnl],
+                             false, false);
+    if (err != ESP_OK) {
+        goto fail;
+    }
+
+    gpio_num_t old_pin = s_chnl_pin[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl];
+    if (old_pin != GPIO_NUM_NC && old_pin != pwm_chnl_cfg->pin) {
+        io_release_pin(old_pin, IO_OWNER_PWM_LED);
+    }
+
+    s_chnl_pin[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl] = pwm_chnl_cfg->pin;
+
     return ESP_OK;
+
+fail:
+    if (fresh_pin_claim) {
+        io_release_pin(pwm_chnl_cfg->pin, IO_OWNER_PWM_LED);
+    }
+    return err;
 }
 
 esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty)

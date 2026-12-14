@@ -73,6 +73,17 @@ typedef struct {
 
 esp_err_t pwm_led_init(void);
 esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_tmr_cfg);
+
+/**
+ * Configure a pwm_channel and route its output to pwm_chnl_cfg->pin.
+ * The pin is claimed for module IO_OWNER_PWM_LED. On reconfiguration to another pin, the old pin is released.
+ *
+ * @return ESP_OK                 on success
+ *         ESP_ERR_INVALID_ARG    NULL config, for a pin that is not an output, an invalid timer, an invalid speed mode,
+ *                                an invalid channel, hpoint to big
+ *         ESP_ERR_INVALID_STATE  for a pin used by another channel or another owner, timer not configured
+ *         ESP_ERR_NOT_SUPPORTED  for a reserved pin (UART; JTAG; SPI flash)
+ */
 esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg);
 esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty);
 
