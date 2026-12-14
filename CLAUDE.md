@@ -41,9 +41,11 @@ No tests or memory-footprint tooling exist yet (README sections are `_Todo_`).
 - Interrupts: does **not** use `gpio_install_isr_service`. A single global IRAM ISR (`gpio_isr_register`) reads `GPIO.status`/`status1` directly and pushes the pin number into a **per-pin FreeRTOS queue**. Pins with interrupts must be set up via `io_configure_pin_interrupt()` (creates the queue), not plain `io_cfg()`. Tasks consume events with `io_wait_for_event()`.
 - Known limitations (documented in code): level-triggered interrupts not handled correctly; deconfiguring a pin while a task blocks on its queue is UB; ISR is never unregistered.
 
-### `pwm_led` component (LEDC, work in progress)
+### `pwm_led` component (LEDC)
 - Deliberately uses **only the LEDC HAL/LL layer** (`hal/ledc_hal.h`, `hal/ledc_ll.h`, `PERIPH_RCC_ATOMIC`), not the `driver/ledc.h` driver API. Keep it that way.
-- Init enables the bus clock and resets the peripheral once (`s_initialized` guard); clock source APB (80 MHz). Timer and channel config work; GPIO routing and duty update are not implemented yet.
+- Init enables the bus clock and resets the peripheral once (`s_initialized` guard); clock source APB (80 MHz).
+- Pins are claimed with `io_claim_pin(pin, IO_OWNER_PWM_LED)` (never `io_cfg`) and routed with `gpio_matrix_output()`; a per-channel pin table `s_chnl_pin` rejects pins shared between channels. `pwm_led_set_duty` writes duty + duty_start (+ `ls_channel_update` in low-speed mode); duty range is [0, 2^duty_res].
+- Hardware test: temporary self-test in `main.cpp` (io + PWM checks), output on COM6.
 
 ## Conventions
 
