@@ -37,9 +37,11 @@ esp_err_t io_cfg(const io_config_s *config)
     esp_err_t err = ESP_OK;
     if (config == NULL || !GPIO_IS_VALID_GPIO(config->pin)) {
         return ESP_ERR_INVALID_ARG; // Pin is not available
-    } else if (((1ULL << config->pin) & IO_CFG_RESERVED_MASK)) {
+    }
+    if (((1ULL << config->pin) & IO_CFG_RESERVED_MASK)) {
         return ESP_ERR_NOT_SUPPORTED; // Pin is reserved
-    } else if (((1ULL << config->pin) & IO_INPUT_ONLY) && (config->mode & GPIO_MODE_DEF_OUTPUT)) {
+    }
+    if (((1ULL << config->pin) & IO_INPUT_ONLY) && (config->mode & GPIO_MODE_DEF_OUTPUT)) {
         return ESP_ERR_INVALID_ARG; // Pin is input only, but set to output
     }
     if (config->intr_type != GPIO_INTR_DISABLE) {
@@ -208,6 +210,7 @@ int8_t io_get_level(const io_config_s *config)
 
 static void IRAM_ATTR io_global_isr(void *arg)
 {
+    (void)arg; /* registered with arg NULL, not needed */
     /*
       uint32_t status         GPIO0~31 interrupt status
       uint32_t status_w1ts;   GPIO0~31 interrupt status write 1 to set

@@ -74,9 +74,9 @@ typedef struct {
 } pwm_led_chnl_s;
 
 esp_err_t pwm_led_init(void);
-esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_cfg);
-esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_cfg);
-esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_cfg, uint32_t duty);
+esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_tmr_cfg);
+esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg);
+esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty);
 
 #ifdef __cplusplus
 }

@@ -10,7 +10,7 @@
 
 // Setting
 
-io_config_s PIN_LED1 = {
+static io_config_s PIN_LED1 = {
     .pin = GPIO_NUM_23,
     .mode = GPIO_MODE_OUTPUT,
     .pull_down = GPIO_PULLDOWN_DISABLE,
@@ -19,7 +19,7 @@ io_config_s PIN_LED1 = {
     .owner = IO_OWNER_APP,
 };
 
-io_config_s PIN_INTR = {
+static io_config_s PIN_INTR = {
     .pin = GPIO_NUM_18,
     .mode = GPIO_MODE_INPUT,
     .pull_down = GPIO_PULLDOWN_DISABLE,
@@ -28,14 +28,14 @@ io_config_s PIN_INTR = {
     .owner = IO_OWNER_APP,
 };
 
-io_config_s PIN_RLY1 = {GPIO_NUM_32,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
-                        GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
-io_config_s PIN_RLY2 = {GPIO_NUM_33,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
-                        GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
-io_config_s PIN_RLY3 = {GPIO_NUM_25,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
-                        GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
-io_config_s PIN_RLY4 = {GPIO_NUM_26,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
-                        GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
+static io_config_s PIN_RLY1 = {GPIO_NUM_32,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
+                               GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
+static io_config_s PIN_RLY2 = {GPIO_NUM_33,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
+                               GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
+static io_config_s PIN_RLY3 = {GPIO_NUM_25,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
+                               GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
+static io_config_s PIN_RLY4 = {GPIO_NUM_26,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
+                               GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
 
 static const uint32_t sleep_time_ms = 1000;
 
@@ -43,11 +43,16 @@ static const uint32_t sleep_time_ms = 1000;
 static int s_test_fail = 0;
 static void check(const char *what, long got, long expected)
 {
-    bool ok = (got == expected);
+    const bool ok = (got == expected);
     if (!ok) {
         s_test_fail++;
     }
     printf("[%s] %-55s got %ld, expected %ld\n", ok ? " OK " : "FAIL", what, got, expected);
+}
+
+static void check_bool(const char *what, bool got, bool expected)
+{
+    check(what, got ? 1 : 0, expected ? 1 : 0);
 }
 
 static void io_selftest(void)
@@ -95,16 +100,16 @@ static void io_selftest(void)
     check("deconfigure 19 again -> INVALID_ARG", io_deconfigure_pin_interrupt(&pin19), ESP_ERR_INVALID_ARG);
     check("reconfigure intr 19 -> OK", io_configure_pin_interrupt(&pin19, 8), ESP_OK);
     uint32_t evt_pin;
-    check("wait on 19 (poll, no event) -> false", io_wait_for_event(GPIO_NUM_19, &evt_pin, 0), false);
+    check_bool("wait on 19 (poll, no event) -> false", io_wait_for_event(GPIO_NUM_19, &evt_pin, 0), false);
     check("deconfigure 19 -> OK", io_deconfigure_pin_interrupt(&pin19), ESP_OK);
-    check("wait on 19 after deconfigure -> false", io_wait_for_event(GPIO_NUM_19, &evt_pin, 0), false);
+    check_bool("wait on 19 after deconfigure -> false", io_wait_for_event(GPIO_NUM_19, &evt_pin, 0), false);
 
     /* get_level fix */
     check("get_level on output pin -> INT8_MAX", io_get_level(&PIN_LED1), INT8_MAX);
     check("get_level on pulled-up input 18 -> 1", io_get_level(&PIN_INTR), 1);
 
     /* Relays: each one clicks on and off */
-    io_config_s *relays[] = {&PIN_RLY1, &PIN_RLY2, &PIN_RLY3, &PIN_RLY4};
+    const io_config_s *const relays[] = {&PIN_RLY1, &PIN_RLY2, &PIN_RLY3, &PIN_RLY4};
     for (int i = 0; i < 4; i++) {
         check("relay on", io_set_level(relays[i], 1), ESP_OK);
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -115,7 +120,7 @@ static void io_selftest(void)
     printf("---- io self-test done: %d failure(s) ----\n", s_test_fail);
 }
 
-esp_err_t mcu_init(void)
+static esp_err_t mcu_init(void)
 {
     esp_err_t err = ESP_OK;
     // default state for all pins except do not use pins
@@ -137,7 +142,7 @@ esp_err_t mcu_init(void)
         printf("Pin configuration unsucesfull with err code %s\n", esp_err_to_name(err));
     }
 
-    io_config_s *relays[] = {&PIN_RLY1, &PIN_RLY2, &PIN_RLY3, &PIN_RLY4};
+    const io_config_s *const relays[] = {&PIN_RLY1, &PIN_RLY2, &PIN_RLY3, &PIN_RLY4};
     for (int i = 0; i < 4; i++) {
         err = io_cfg(relays[i]);
         if (err != 0) {
@@ -150,7 +155,8 @@ esp_err_t mcu_init(void)
 
 static void gpio_task_example(void *arg)
 {
-    uint8_t rly_state = 0;
+    (void)arg; /* task created with arg NULL */
+    bool rly_state = false;
     uint32_t pin;
     for (;;) {
         if (io_wait_for_event(PIN_INTR.pin, &pin, portMAX_DELAY)) {
@@ -159,9 +165,10 @@ static void gpio_task_example(void *arg)
                queue handle is not exposed. */
             while (io_wait_for_event(PIN_INTR.pin, &pin, 0)) {
             }
-            if (io_get_level(&PIN_INTR) ==
-                1) { /* Afte the debounce, the level should be the desired one for the action */
-                io_set_level(&PIN_RLY1, rly_state = !rly_state);
+            /* After the debounce, the level should be the desired one for the action */
+            if (io_get_level(&PIN_INTR) == 1) {
+                rly_state = !rly_state;
+                io_set_level(&PIN_RLY1, rly_state ? 1 : 0);
             }
         } else {
             vTaskDelay(pdMS_TO_TICKS(10));
@@ -173,22 +180,24 @@ static void gpio_task_example(void *arg)
 // app_main
 extern "C" void app_main(void)
 {
-    int err = 0;
-    uint8_t led_state = 0;
+    bool led_state = false;
 
-    err = mcu_init();
+    if (mcu_init() != ESP_OK) {
+        printf("mcu_init failed, continuing with the pins that could be configured\n");
+    }
     io_selftest();
 
     xTaskCreate(gpio_task_example, "gpio_task_example", 2048, NULL, 10, NULL);
     // superloop
     while (1) {
-        err = io_set_level(&PIN_LED1, led_state = !led_state);
-        if (err != 0) {
+        led_state = !led_state;
+        const esp_err_t err = io_set_level(&PIN_LED1, led_state ? 1 : 0);
+        if (err != ESP_OK) {
             printf("Set level on pin %d with err code %s\n", PIN_LED1.pin, esp_err_to_name(err));
         }
 
         // Print LED state
-        printf("LED state %d\n", led_state);
+        printf("LED state %d\n", led_state ? 1 : 0);
 
         /*Delay, vTaskDelay expects a number of ticks.
         A tick is a internal counter for the sheduler, so that it knows
