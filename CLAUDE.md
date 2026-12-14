@@ -23,7 +23,11 @@ Flashing: the ESP-Prog's auto-reset into download mode does not work on this boa
 
 Debugging: OpenOCD with `interface/ftdi/esp_ftdi.cfg` + `target/esp32.cfg` (ESP-Prog JTAG).
 
-No tests, static analysis, or memory-footprint tooling exist yet (README sections are `_Todo_`). The README mentions `make format` and a `.clangformat` file, but neither exists in the repo yet.
+Formatting: `python tools/format.py` (or `--check`) runs clang-format from esp-clang (v21, on PATH in the IDF shell) with the root `.clang-format` (ESP-IDF-like: 4 spaces, 120 cols, function braces on own line, `InsertBraces`). Outside the IDF shell the msys clang-format 23 may be found first; use the IDF shell so versions match VS Code.
+
+Static analysis: `python tools/static_check.py [files]` runs clang-tidy (esp-clang) with the root `.clang-tidy`. It configures a separate `build_clang/` with `IDF_TOOLCHAIN=clang` and a private sdkconfig copy (`-D SDKCONFIG=build_clang/sdkconfig`): never configure clang against the root sdkconfig, it flips `CONFIG_IDF_TOOLCHAIN` for the GCC build. `idf.py clang-check` hangs on Windows (pyclang pipes stderr of `idf.py reconfigure` without reading it; IDF's CMake warnings fill the pipe), so don't use it.
+
+No tests or memory-footprint tooling exist yet (README sections are `_Todo_`).
 
 ## Architecture
 

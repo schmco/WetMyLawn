@@ -1,0 +1,65 @@
+# Formatting rules for wet_my_lawn.
+# Modeled on ESP-IDF's astyle rules (tools/ci/astyle-rules.yml: --style=otbs --indent=spaces=4 ...),
+# translated to clang-format. Reference tool: clang-format from esp-clang (v21), on PATH in the IDF shell.
+---
+Language: Cpp
+BasedOnStyle: LLVM
+
+# Indentation
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ContinuationIndentWidth: 4
+IndentCaseLabels: true
+IndentPPDirectives: None
+AccessModifierOffset: -4
+
+# Line length
+ColumnLimit: 120
+
+# Braces (otbs): function braces on their own line, control statements attached, braces always present
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  AfterControlStatement: Never
+  AfterStruct: false
+  AfterEnum: false
+  AfterUnion: false
+  AfterExternBlock: false
+  BeforeElse: false
+  BeforeWhile: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: true
+InsertBraces: true
+IndentExternBlock: NoIndent
+
+# Short constructs
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+
+# Pointers, spacing
+PointerAlignment: Right
+SpaceBeforeParens: ControlStatements
+SpacesBeforeTrailingComments: 1
+
+# Alignment
+AlignConsecutiveMacros: Consecutive
+AlignTrailingComments: true
+AlignAfterOpenBracket: Align
+
+# Includes: keep the author's order (IDF headers can depend on include order)
+SortIncludes: Never
+
+# Comments
+ReflowComments: true
+
+# Misc
+MaxEmptyLinesToKeep: 1
+KeepEmptyLines:
+  AtStartOfFile: false
+  AtStartOfBlock: false
+InsertNewlineAtEOF: true
+...
