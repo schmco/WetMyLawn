@@ -1,5 +1,8 @@
 #include "io.h"
 #include "esp_private/esp_gpio_reserve.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "soc/gpio_struct.h"
 
 static QueueHandle_t io_evt_queues[SOC_GPIO_PIN_COUNT] = {NULL};
 static gpio_isr_handle_t io_isr_handl = NULL;

@@ -1,4 +1,8 @@
 #include "pwm_led.h"
+#include "hal/ledc_hal.h"
+#include "hal/ledc_ll.h"
+#include "hal/ledc_periph.h"
+#include "esp_private/periph_ctrl.h"
 
 #define APB_CLOCK               80000000
 #define PWM_LED_DIV_NUM_MAX     (0x3FFFF)

@@ -1,10 +1,8 @@
 #ifndef PWM_LED_H
 #define PWM_LED_H
 
-#include "hal/ledc_hal.h"
-#include "hal/ledc_ll.h"
-#include "hal/ledc_periph.h"
-#include "esp_private/periph_ctrl.h"
+#include <stdint.h>
+
 #include "io.h"
 #include "esp_err.h"
 

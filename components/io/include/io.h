@@ -7,11 +7,10 @@
 #ifndef _IO_H_
 #define _IO_H_
 
+#include <stdint.h>
+
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/queue.h"
-#include "soc/gpio_struct.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
