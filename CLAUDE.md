@@ -15,9 +15,11 @@ ESP-IDF **v6.1**, target `esp32` (local install `C:\esp\v6.1\esp-idf`; a devcont
 ```
 . C:\Espressif\tools\Microsoft.v6.1.PowerShell_profile.ps1
 idf.py build
-idf.py -p COM7 flash monitor
+idf.py -p COM6 flash monitor   # ESP-Prog: COM6 = program/UART0 console, COM5 = JTAG
 idf.py menuconfig          # sdkconfig is gitignored
 ```
+
+Flashing: the ESP-Prog's auto-reset into download mode does not work on this board. Hold IO0 manually during `flash`; a reset/error message at the end of flashing is expected. Serial console (printf, UART0 on GPIO 1/3) is readable on COM6; opening the port resets the board. From a non-TTY shell read it with pyserial instead of `idf.py monitor`.
 
 Debugging: OpenOCD with `interface/ftdi/esp_ftdi.cfg` + `target/esp32.cfg` (ESP-Prog JTAG).
 
