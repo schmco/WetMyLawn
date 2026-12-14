@@ -9,13 +9,6 @@
 #define BTN_DBNC_MS 30
 
 // Setting
-/*
-io_config_s PIN_RLY1 = {GPIO_NUM_32, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE};
-io_config_s PIN_RLY2 = {GPIO_NUM_33, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE};
-io_config_s PIN_RLY3 = {GPIO_NUM_25, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE};
-io_config_s PIN_RLY4 = {GPIO_NUM_26, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE};
-
-*/
 
 io_config_s PIN_LED1 = {
     .pin = GPIO_NUM_23,
@@ -36,8 +29,81 @@ io_config_s PIN_INTR = {
 };
 
 io_config_s PIN_RLY1 = {GPIO_NUM_32, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
+io_config_s PIN_RLY2 = {GPIO_NUM_33, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
+io_config_s PIN_RLY3 = {GPIO_NUM_25, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
+io_config_s PIN_RLY4 = {GPIO_NUM_26, GPIO_MODE_OUTPUT, GPIO_PULLDOWN_DISABLE, GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
 
 static const uint32_t sleep_time_ms = 1000;
+
+/* ---- Temporary io self-test for the flash test. Remove once io is verified. ---- */
+static int s_test_fail = 0;
+static void check(const char *what, long got, long expected)
+{
+  bool ok = (got == expected);
+  if (!ok) s_test_fail++;
+  printf("[%s] %-55s got %ld, expected %ld\n", ok ? " OK " : "FAIL", what, got, expected);
+}
+
+static void io_selftest(void)
+{
+  printf("---- io self-test ----\n");
+
+  /* Ownership: RLY1 is configured by APP in mcu_init() */
+  check("owner of RLY1 == APP", io_get_pin_owner(PIN_RLY1.pin), IO_OWNER_APP);
+  check("claim RLY1 by PWM_LED -> INVALID_STATE", io_claim_pin(PIN_RLY1.pin, IO_OWNER_PWM_LED), ESP_ERR_INVALID_STATE);
+  check("release RLY1 by PWM_LED -> INVALID_STATE", io_release_pin(PIN_RLY1.pin, IO_OWNER_PWM_LED), ESP_ERR_INVALID_STATE);
+  check("claim RLY1 again by APP -> OK", io_claim_pin(PIN_RLY1.pin, IO_OWNER_APP), ESP_OK);
+  check("claim with owner NONE -> INVALID_ARG", io_claim_pin(GPIO_NUM_27, IO_OWNER_NONE), ESP_ERR_INVALID_ARG);
+  check("claim flash pin 6 -> NOT_SUPPORTED", io_claim_pin(GPIO_NUM_6, IO_OWNER_APP), ESP_ERR_NOT_SUPPORTED);
+  check("owner of free pin 27 == NONE", io_get_pin_owner(GPIO_NUM_27), IO_OWNER_NONE);
+
+  /* Claim / release round trip on a free pin */
+  check("claim 27 by PWM_LED -> OK", io_claim_pin(GPIO_NUM_27, IO_OWNER_PWM_LED), ESP_OK);
+  check("owner of 27 == PWM_LED", io_get_pin_owner(GPIO_NUM_27), IO_OWNER_PWM_LED);
+  check("release 27 by PWM_LED -> OK", io_release_pin(GPIO_NUM_27, IO_OWNER_PWM_LED), ESP_OK);
+  check("owner of 27 == NONE after release", io_get_pin_owner(GPIO_NUM_27), IO_OWNER_NONE);
+
+  /* io_cfg guards */
+  io_config_s cfg_none = PIN_LED1;
+  cfg_none.owner = IO_OWNER_NONE;
+  check("io_cfg owner NONE -> INVALID_ARG", io_cfg(&cfg_none), ESP_ERR_INVALID_ARG);
+  check("io_cfg with intr_type set -> INVALID_ARG", io_cfg(&PIN_INTR), ESP_ERR_INVALID_ARG);
+  io_config_s intr_as_plain = PIN_INTR;
+  intr_as_plain.intr_type = GPIO_INTR_DISABLE;
+  check("io_cfg on pin with event queue -> INVALID_STATE", io_cfg(&intr_as_plain), ESP_ERR_INVALID_STATE);
+  check("configure interrupt twice -> INVALID_STATE", io_configure_pin_interrupt(&PIN_INTR, 10), ESP_ERR_INVALID_STATE);
+
+  /* Interrupt configure / deconfigure / reconfigure on free input 19 (nobody waits on it) */
+  io_config_s pin19 = PIN_INTR;
+  pin19.pin = GPIO_NUM_19;
+  check("configure intr 19 -> OK", io_configure_pin_interrupt(&pin19, 4), ESP_OK);
+  io_config_s pin19_wrong = pin19;
+  pin19_wrong.owner = IO_OWNER_PWM_LED;
+  check("deconfigure 19 wrong owner -> INVALID_STATE", io_deconfigure_pin_interrupt(&pin19_wrong), ESP_ERR_INVALID_STATE);
+  check("deconfigure 19 -> OK", io_deconfigure_pin_interrupt(&pin19), ESP_OK);
+  check("owner of 19 == NONE after deconfigure", io_get_pin_owner(GPIO_NUM_19), IO_OWNER_NONE);
+  check("deconfigure 19 again -> INVALID_ARG", io_deconfigure_pin_interrupt(&pin19), ESP_ERR_INVALID_ARG);
+  check("reconfigure intr 19 -> OK", io_configure_pin_interrupt(&pin19, 8), ESP_OK);
+  uint32_t evt_pin;
+  check("wait on 19 (poll, no event) -> false", io_wait_for_event(GPIO_NUM_19, &evt_pin, 0), false);
+  check("deconfigure 19 -> OK", io_deconfigure_pin_interrupt(&pin19), ESP_OK);
+  check("wait on 19 after deconfigure -> false", io_wait_for_event(GPIO_NUM_19, &evt_pin, 0), false);
+
+  /* get_level fix */
+  check("get_level on output pin -> INT8_MAX", io_get_level(&PIN_LED1), INT8_MAX);
+  check("get_level on pulled-up input 18 -> 1", io_get_level(&PIN_INTR), 1);
+
+  /* Relays: each one clicks on and off */
+  io_config_s *relays[] = {&PIN_RLY1, &PIN_RLY2, &PIN_RLY3, &PIN_RLY4};
+  for (int i = 0; i < 4; i++) {
+    check("relay on", io_set_level(relays[i], 1), ESP_OK);
+    vTaskDelay(pdMS_TO_TICKS(500));
+    check("relay off", io_set_level(relays[i], 0), ESP_OK);
+    vTaskDelay(pdMS_TO_TICKS(200));
+  }
+
+  printf("---- io self-test done: %d failure(s) ----\n", s_test_fail);
+}
 
 esp_err_t mcu_init(void)
 {
@@ -58,9 +124,12 @@ esp_err_t mcu_init(void)
   if (err != 0)
     printf("Pin configuration unsucesfull with err code %s\n", esp_err_to_name(err));
   
-  err = io_cfg(&PIN_RLY1);
-  if (err != 0)
-    printf("Pin configuration unsucesfull with err code %s\n", esp_err_to_name(err));
+  io_config_s *relays[] = {&PIN_RLY1, &PIN_RLY2, &PIN_RLY3, &PIN_RLY4};
+  for (int i = 0; i < 4; i++) {
+    err = io_cfg(relays[i]);
+    if (err != 0)
+      printf("Relay pin %d configuration unsucesfull with err code %s\n", relays[i]->pin, esp_err_to_name(err));
+  }
 
   return err;
 }
@@ -90,6 +159,7 @@ extern "C" void app_main(void) {
   uint8_t led_state = 0;
 
   err = mcu_init();
+  io_selftest();
 
   xTaskCreate(gpio_task_example, "gpio_task_example", 2048, NULL, 10, NULL);
   // superloop
