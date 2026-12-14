@@ -5,6 +5,7 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "io.h"
+#include "pwm_led.h"
 
 #define BTN_DBNC_MS 30
 
@@ -27,6 +28,9 @@ static io_config_s PIN_INTR = {
     .intr_type = GPIO_INTR_POSEDGE,
     .owner = IO_OWNER_APP,
 };
+
+static const pwm_led_chnl_s PIN_PWM_LED = {
+    .pin = GPIO_NUM_23, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_0, .hpoint = 0};
 
 static io_config_s PIN_RLY1 = {GPIO_NUM_32,         GPIO_MODE_OUTPUT,  GPIO_PULLDOWN_DISABLE,
                                GPIO_PULLUP_DISABLE, GPIO_INTR_DISABLE, IO_OWNER_APP};
@@ -117,6 +121,44 @@ static void io_selftest(void)
         vTaskDelay(pdMS_TO_TICKS(200));
     }
 
+    /*Check set_level*/
+    bool led_state = false;
+    for (uint8_t cnt = 0; cnt < 6; cnt++) {
+        led_state = !led_state;
+        const esp_err_t err = io_set_level(&PIN_LED1, led_state ? 1 : 0);
+        if (err != ESP_OK) {
+            printf("Set level on pin %d with err code %s\n", PIN_LED1.pin, esp_err_to_name(err));
+        }
+
+        // Print LED state
+        printf("LED state %d\n", led_state ? 1 : 0);
+
+        /*Delay, vTaskDelay expects a number of ticks.
+        A tick is a internal counter for the sheduler, so that it knows
+        when to run which task.*/
+        vTaskDelay(pdMS_TO_TICKS(sleep_time_ms));
+    }
+
+    check("Release PIN_LED1 (GPIO23 from OWNER_APP)", io_release_pin(PIN_LED1.pin, IO_OWNER_APP), ESP_OK);
+
+    static const pwm_led_tmr_s TMR_PWM_LED = {PIN_PWM_LED.speed_mode, PIN_PWM_LED.timer, 5000, PWM_DUTY_RES_10_BIT};
+    check("PWM timer initialization: ", pwm_led_tmr_config(&TMR_PWM_LED), ESP_OK);
+    check("PWM channel initialization: ", pwm_led_chnl_config(&PIN_PWM_LED), ESP_OK);
+    static const pwm_led_chnl_s PIN_PWM_INVALID = {
+        .pin = GPIO_NUM_32, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_0, .hpoint = 0};
+    check("PWM invalid channel initialization: ", pwm_led_chnl_config(&PIN_PWM_INVALID), ESP_ERR_INVALID_STATE);
+    static const pwm_led_chnl_s PIN_PWM_SECOND_ON_SAME = {
+        .pin = GPIO_NUM_23, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_1, .hpoint = 0};
+    check("PWM second channel n same pin: ", pwm_led_chnl_config(&PIN_PWM_SECOND_ON_SAME), ESP_ERR_INVALID_STATE);
+    check("PWM duty out of range: ", pwm_led_set_duty(&PIN_PWM_LED, 1025), ESP_ERR_INVALID_ARG);
+    check("PWM duty max range: ", pwm_led_set_duty(&PIN_PWM_LED, 1024), ESP_OK);
+    static const pwm_led_chnl_s PIN_PWM_INP_ONLY = {
+        .pin = GPIO_NUM_35, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_1, .hpoint = 0};
+    check("PWM configuration on input only pin: ", pwm_led_chnl_config(&PIN_PWM_INP_ONLY), ESP_ERR_INVALID_ARG);
+    static const pwm_led_chnl_s PIN_PWM_UNCOFIG_CNHL = {
+        .pin = GPIO_NUM_23, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_3, .hpoint = 0};
+    check("PWM duty on unconfigured channel: ", pwm_led_set_duty(&PIN_PWM_UNCOFIG_CNHL, 512), ESP_ERR_INVALID_STATE);
+
     printf("---- io self-test done: %d failure(s) ----\n", s_test_fail);
 }
 
@@ -147,8 +189,11 @@ static esp_err_t mcu_init(void)
         err = io_cfg(relays[i]);
         if (err != 0) {
             printf("Relay pin %d configuration unsucesfull with err code %s\n", relays[i]->pin, esp_err_to_name(err));
+            return err;
         }
     }
+
+    err = pwm_led_init();
 
     return err;
 }
@@ -180,8 +225,6 @@ static void gpio_task_example(void *arg)
 // app_main
 extern "C" void app_main(void)
 {
-    bool led_state = false;
-
     if (mcu_init() != ESP_OK) {
         printf("mcu_init failed, continuing with the pins that could be configured\n");
     }
@@ -190,18 +233,13 @@ extern "C" void app_main(void)
     xTaskCreate(gpio_task_example, "gpio_task_example", 2048, NULL, 10, NULL);
     // superloop
     while (1) {
-        led_state = !led_state;
-        const esp_err_t err = io_set_level(&PIN_LED1, led_state ? 1 : 0);
-        if (err != ESP_OK) {
-            printf("Set level on pin %d with err code %s\n", PIN_LED1.pin, esp_err_to_name(err));
+        for (uint32_t d = 0; d <= 1024; d += 16) {
+            pwm_led_set_duty(&PIN_PWM_LED, d);
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
-
-        // Print LED state
-        printf("LED state %d\n", led_state ? 1 : 0);
-
-        /*Delay, vTaskDelay expects a number of ticks.
-        A tick is a internal counter for the sheduler, so that it knows
-        when to run which task.*/
-        vTaskDelay(pdMS_TO_TICKS(sleep_time_ms));
+        for (int32_t d = 1024; d >= 0; d -= 16) {
+            pwm_led_set_duty(&PIN_PWM_LED, (uint32_t)d);
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
     }
 }
