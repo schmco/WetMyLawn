@@ -68,9 +68,11 @@ typedef struct {
     pwm_spd_md_e speed_mode;
     pwm_tmr_nmbr_e timer;
     pwm_chnl_nmbr_e chnl;
-    /*Each channel compares counter == hpoint: the output goes high.
-    counter == hpoint + duty: the output goes low again.
-    hpoint allows for a phase shift between several channels on the same timer, so the current peak is spread out.*/
+    /**
+     * Each channel compares counter == hpoint: the output goes high.
+     * counter == hpoint + duty: the output goes low again.
+     * hpoint allows for a phase shift between several channels on the same timer, so the current peak is spread out.
+     */
     uint32_t hpoint;
 } pwm_led_chnl_s;
 
@@ -83,7 +85,7 @@ esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_tmr_cfg);
  *
  * @return ESP_OK                 on success
  *         ESP_ERR_INVALID_ARG    NULL config, for a pin that is not an output, an invalid timer, an invalid speed mode,
- *                                an invalid channel, hpoint to big
+ *                                an invalid channel, hpoint too big
  *         ESP_ERR_INVALID_STATE  for a pin used by another channel or another owner, timer not configured
  *         ESP_ERR_NOT_SUPPORTED  for a reserved pin (UART; JTAG; SPI flash)
  */
