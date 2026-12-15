@@ -149,17 +149,17 @@ static void io_selftest(void)
     check("PWM invalid channel initialization: ", pwm_led_chnl_config(&PIN_PWM_INVALID), ESP_ERR_INVALID_STATE);
     static const pwm_led_chnl_s PIN_PWM_SECOND_ON_SAME = {
         .pin = GPIO_NUM_23, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_1, .hpoint = 0};
-    check("PWM second channel n same pin: ", pwm_led_chnl_config(&PIN_PWM_SECOND_ON_SAME), ESP_ERR_INVALID_STATE);
+    check("PWM second channel on same pin: ", pwm_led_chnl_config(&PIN_PWM_SECOND_ON_SAME), ESP_ERR_INVALID_STATE);
     check("PWM duty out of range: ", pwm_led_set_duty(&PIN_PWM_LED, 1025), ESP_ERR_INVALID_ARG);
     check("PWM duty max range: ", pwm_led_set_duty(&PIN_PWM_LED, 1024), ESP_OK);
     static const pwm_led_chnl_s PIN_PWM_INP_ONLY = {
         .pin = GPIO_NUM_35, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_1, .hpoint = 0};
     check("PWM configuration on input only pin: ", pwm_led_chnl_config(&PIN_PWM_INP_ONLY), ESP_ERR_INVALID_ARG);
-    static const pwm_led_chnl_s PIN_PWM_UNCOFIG_CNHL = {
+    static const pwm_led_chnl_s PIN_PWM_UNCONFIG_CHNL = {
         .pin = GPIO_NUM_23, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_3, .hpoint = 0};
-    check("PWM duty on unconfigured channel: ", pwm_led_set_duty(&PIN_PWM_UNCOFIG_CNHL, 512), ESP_ERR_INVALID_STATE);
+    check("PWM duty on unconfigured channel: ", pwm_led_set_duty(&PIN_PWM_UNCONFIG_CHNL, 512), ESP_ERR_INVALID_STATE);
 
-    printf("---- io self-test done: %d failure(s) ----\n", s_test_fail);
+    printf("---- io/pwm self-test done: %d failure(s) ----\n", s_test_fail);
 }
 
 static esp_err_t mcu_init(void)
@@ -167,35 +167,41 @@ static esp_err_t mcu_init(void)
     esp_err_t err = ESP_OK;
     // default state for all pins except do not use pins
     err = io_init();
-    if (err != 0) {
-        printf("Init configuration unsucesfull with err code %s\n", esp_err_to_name(err));
-    } else {
-        printf("Configuration sucessfull! Code %s\n", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        printf("Init configuration unsuccessful with err code %s\n", esp_err_to_name(err));
+        return err;
     }
+    printf("Configuration successful! Code %s\n", esp_err_to_name(err));
 
     // Init GPIO Pins
     err = io_configure_pin_interrupt(&PIN_INTR, 10);
-    if (err != 0) {
-        printf("Pin configuration unsucesfull with err code %s\n", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        printf("Pin configuration unsuccessful with err code %s\n", esp_err_to_name(err));
+        return err;
     }
 
     err = io_cfg(&PIN_LED1);
-    if (err != 0) {
-        printf("Pin configuration unsucesfull with err code %s\n", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        printf("Pin configuration unsuccessful with err code %s\n", esp_err_to_name(err));
+        return err;
     }
 
     const io_config_s *const relays[] = {&PIN_RLY1, &PIN_RLY2, &PIN_RLY3, &PIN_RLY4};
     for (int i = 0; i < 4; i++) {
         err = io_cfg(relays[i]);
-        if (err != 0) {
-            printf("Relay pin %d configuration unsucesfull with err code %s\n", relays[i]->pin, esp_err_to_name(err));
+        if (err != ESP_OK) {
+            printf("Relay pin %d configuration unsuccessful with err code %s\n", relays[i]->pin, esp_err_to_name(err));
             return err;
         }
     }
 
     err = pwm_led_init();
+    if (err != ESP_OK) {
+        printf("PWM initialization unsuccessful with err code %s\n", esp_err_to_name(err));
+        return err;
+    }
 
-    return err;
+    return ESP_OK;
 }
 
 static void gpio_task_example(void *arg)
@@ -221,12 +227,13 @@ static void gpio_task_example(void *arg)
     }
 }
 
-// ESP_IDF defines main elsewhere. The application is expected to be namend
+// ESP_IDF defines main elsewhere. The application is expected to be named
 // app_main
 extern "C" void app_main(void)
 {
     if (mcu_init() != ESP_OK) {
-        printf("mcu_init failed, continuing with the pins that could be configured\n");
+        printf("mcu_init failed, exit application \n");
+        return;
     }
     io_selftest();
 
