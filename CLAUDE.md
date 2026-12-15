@@ -43,9 +43,12 @@ No tests or memory-footprint tooling exist yet (README sections are `_Todo_`).
 
 ### `pwm_led` component (LEDC)
 - Deliberately uses **only the LEDC HAL/LL layer** (`hal/ledc_hal.h`, `hal/ledc_ll.h`, `PERIPH_RCC_ATOMIC`), not the `driver/ledc.h` driver API. Keep it that way.
-- Init enables the bus clock and resets the peripheral once (`s_initialized` guard); clock source APB (80 MHz).
-- Pins are claimed with `io_claim_pin(pin, IO_OWNER_PWM_LED)` (never `io_cfg`) and routed with `gpio_matrix_output()`; a per-channel pin table `s_chnl_pin` rejects pins shared between channels. `pwm_led_set_duty` writes duty + duty_start (+ `ls_channel_update` in low-speed mode); duty range is [0, 2^duty_res].
-- Hardware test: temporary self-test in `main.cpp` (io + PWM checks), output on COM6.
+- Init enables the bus clock and resets the peripheral once (`s_initialized` guard). Timer clock source is APB; its frequency is read at `pwm_led_tmr_config` time via `esp_clk_tree_src_get_freq_hz(SOC_MOD_CLK_APB, ...)` (no hardcoded 80 MHz). Power management / DFS must stay off (no PM lock taken). Config functions do all side-effect-free checks before touching registers.
+- Pins are claimed with `io_claim_pin(pin, IO_OWNER_PWM_LED)` (never `io_cfg`) and routed with `gpio_matrix_output()`.
+- Private per-channel state table `s_chnl_state[mode][chnl] = {pin, timer}` (in `pwm_led.c`, `pin == GPIO_NUM_NC` = unconfigured), written only after successful routing. It rejects pins shared between channels; `pwm_led_set_duty` and `pwm_led_chnl_deconfig` require the caller's pin and timer to match it (`ESP_ERR_INVALID_STATE` otherwise). `pwm_led_chnl_config` validates hpoint against the caller's (new) timer.
+- `pwm_led_set_duty` writes duty + duty_start (+ `ls_channel_update` in low-speed mode); duty range is [0, 2^duty_res] of the channel's bound timer.
+- `pwm_led_chnl_deconfig` stops the channel (idle level LOW, signal output off), releases the pin to `io` and clears the table entry; the timer keeps running.
+- Hardware test: temporary self-test in `main.cpp` (io + PWM checks, runs at every boot, `mcu_init` failure stops `app_main`), output on COM6. Stays until a proper test setup exists.
 
 ## Conventions
 
