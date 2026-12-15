@@ -99,6 +99,7 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg);
  *         ESP_ERR_INVALID_ARG    NULL config, an invalid timer, an invalid speed mode, an invalid channel,
  *                                duty out of range
  *         ESP_ERR_INVALID_STATE  timer not configured, channel not configured, no pin or timer binding.
+ *                                timer does not match the configured channel
  */
 esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty);
 
@@ -108,6 +109,7 @@ esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty);
  * @return ESP_OK                 on success
  *         ESP_ERR_INVALID_ARG    NULL config, invalid mode, invalid channel
  *         ESP_ERR_INVALID_STATE  channel not configured, configured pin does not match
+ *                                timer does not match the configured channel
  *         ESP_ERR_<io_release_pin()> Return values of io_release_pin()
  */
 esp_err_t pwm_led_chnl_deconfig(const pwm_led_chnl_s *pwm_chnl_cfg);

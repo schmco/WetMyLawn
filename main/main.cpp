@@ -159,6 +159,29 @@ static void io_selftest(void)
         .pin = GPIO_NUM_23, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_3, .hpoint = 0};
     check("PWM duty on unconfigured channel: ", pwm_led_set_duty(&PIN_PWM_UNCONFIG_CHNL, 512), ESP_ERR_INVALID_STATE);
 
+    /*Check timer errors*/
+    static const pwm_led_chnl_s PIN_PWM_LED_TMR_CHNG = {.pin = PIN_PWM_LED.pin,
+                                                        .speed_mode = PIN_PWM_LED.speed_mode,
+                                                        .timer = PWM_TMR_1,
+                                                        .chnl = PIN_PWM_LED.chnl,
+                                                        .hpoint = PIN_PWM_LED.hpoint};
+    check("Configured timer for channel mismatches timer given by caller: ",
+          pwm_led_set_duty(&PIN_PWM_LED_TMR_CHNG, 1024), ESP_ERR_INVALID_STATE);
+    static const pwm_led_chnl_s PIN_PWM_UNCONFIG_TMR = {
+        .pin = GPIO_NUM_27, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_2, .chnl = PWM_CHNL_3, .hpoint = 0};
+    check("PWM channel config on unconfigured timer: ", pwm_led_chnl_config(&PIN_PWM_UNCONFIG_TMR),
+          ESP_ERR_INVALID_STATE);
+    static const pwm_led_tmr_s TMR_PWM_LED_1 = {PIN_PWM_LED_TMR_CHNG.speed_mode, PIN_PWM_LED_TMR_CHNG.timer, 5000,
+                                                PWM_DUTY_RES_8_BIT};
+    check("PWM timer initialization of Timer 1: ", pwm_led_tmr_config(&TMR_PWM_LED_1), ESP_OK);
+
+    check("Reconfigure channel PIN_PWM_LED to use TMR_1: ", pwm_led_chnl_config(&PIN_PWM_LED_TMR_CHNG), ESP_OK);
+    check("Check if duty range is correctly checked, duty in range for 8 bit res: ",
+          pwm_led_set_duty(&PIN_PWM_LED_TMR_CHNG, 256), ESP_OK);
+    check("Check if duty range is correctly checked, duty out of range for 8 bit res: ",
+          pwm_led_set_duty(&PIN_PWM_LED_TMR_CHNG, 257), ESP_ERR_INVALID_ARG);
+    check("PWM channel PIN_PWM_LED re-initialization channel switch: ", pwm_led_chnl_config(&PIN_PWM_LED), ESP_OK);
+
     /*deconfigure pwm tests*/
     check("PWM deconfig: ", pwm_led_chnl_deconfig(&PIN_PWM_LED), ESP_OK);
     check("Check pin owner after deconfig: ", io_get_pin_owner(PIN_PWM_LED.pin), IO_OWNER_NONE);
