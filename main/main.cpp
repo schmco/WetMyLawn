@@ -164,7 +164,7 @@ static void io_selftest(void)
     check("Check pin owner after deconfig: ", io_get_pin_owner(PIN_PWM_LED.pin), IO_OWNER_NONE);
     check("Set duty on deconfigured pin: ", pwm_led_set_duty(&PIN_PWM_LED, 512), ESP_ERR_INVALID_STATE);
     check("PWM deconfig second time: ", pwm_led_chnl_deconfig(&PIN_PWM_LED), ESP_ERR_INVALID_STATE);
-    check("PWM deconfig pin with unconfigured chanel: ", pwm_led_chnl_deconfig(&PIN_PWM_UNCONFIG_CHNL),
+    check("PWM deconfig pin with unconfigured channel: ", pwm_led_chnl_deconfig(&PIN_PWM_UNCONFIG_CHNL),
           ESP_ERR_INVALID_STATE);
     check("PWM channel re-initialization after deconfig: ", pwm_led_chnl_config(&PIN_PWM_LED), ESP_OK);
 
