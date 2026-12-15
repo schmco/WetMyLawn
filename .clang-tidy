@@ -1,0 +1,53 @@
+# Static analysis rules for wet_my_lawn (clang-tidy from esp-clang).
+# Run with: python tools/static_check.py
+#
+# Enabled groups:
+#   clang-analyzer-*  path-sensitive analysis (NULL deref, leaks, uninitialized values, dead stores)
+#   bugprone-*        common bug patterns (narrowing, sizeof misuse, suspicious conditions)
+#   cert-*            CERT C/C++ secure coding rules
+#   misc-*, performance-*, portability-*
+#   readability-*     selected, see disabled list below
+#
+# Disabled checks and why:
+#   bugprone-easily-swappable-parameters   flags almost every (pin, owner)-style API
+#   bugprone-branch-clone                  guard chains that return the same error code are intended
+#   misc-include-cleaner                   does not understand IDF's umbrella headers
+#   readability-magic-numbers, -identifier-length, -function-cognitive-complexity
+#                                          too noisy for register/HAL level code
+#   readability-braces-around-statements   enforced by clang-format (InsertBraces)
+#   readability-avoid-unconditional-preprocessor-if, readability-uppercase-literal-suffix
+#                                          style only
+#   cert-err33-c                           unchecked printf return values
+#   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+#                                          wants C11 Annex K (printf_s), not available in newlib
+#   misc-use-anonymous-namespace           main.cpp is C-style C++, `static` is fine
+---
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  cert-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-branch-clone,
+  -misc-include-cleaner,
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -readability-function-cognitive-complexity,
+  -readability-braces-around-statements,
+  -readability-avoid-unconditional-preprocessor-if,
+  -readability-uppercase-literal-suffix,
+  -cert-err33-c,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,
+  -misc-use-anonymous-namespace
+WarningsAsErrors: ''
+CheckOptions:
+  # C style: allow `if (err)`, `if (ptr)`, `while (bits)`; still flags bool <-> integer assignments.
+  readability-implicit-bool-conversion.AllowIntegerConditions: true
+  readability-implicit-bool-conversion.AllowPointerConditions: true
+# HeaderFilterRegex is passed by tools/static_check.py (limited to this project's main/ and components/).
+FormatStyle: file
+...

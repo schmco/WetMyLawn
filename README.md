@@ -55,18 +55,26 @@ The commit message should follow the [Conventional Commits](https://www.conventi
 ```
 
 ## Code formatter
-For the purpose of auto formatting the code, **clang-format** is used. **clang-format** is available within the _LLVM_ compiler project. You can install the complete collection with the provided installer [LLVM](https://releases.llvm.org/) or just download the installer, extract clang-format and add it to your system path variable.
-The _Makefile_ provides a phonie target for **clang-format**, which can be executed with the following bash command:
+For the purpose of auto formatting the code, **clang-format** is used. The ESP-IDF tools ship it with _esp-clang_, so no separate LLVM install is needed: inside an ESP-IDF shell it is already on the path.
+Format all sources, or only check them (exit code 1 if a file is not formatted):
 ```Bash
-make format
+python tools/format.py
+python tools/format.py --check
 ```
-The formating rules are defined in _.clangformat_ provided in the root directory of this project.
+The formatting rules are defined in _.clang-format_ in the root directory of this project (ESP-IDF-like style: 4 spaces, 120 columns, braces always). VS Code uses the same clang-format binary (see `.vscode/settings.json`), so *Format Document* gives the same result.
 
 ## Coding guidlines
 _Todo_
 
 ## Static analysis
-_Todo_.
+Static analysis uses **clang-tidy** from _esp-clang_ (part of the ESP-IDF tools). Run from an ESP-IDF shell:
+```Bash
+python tools/static_check.py                # all sources, exit code 1 if there are findings
+python tools/static_check.py main/main.cpp  # only the given files
+python tools/static_check.py --reconfigure  # force a fresh configure of build_clang/
+```
+clang-tidy needs a compilation database produced by the clang toolchain, so the script configures a separate folder _build_clang/_ (gitignored) with `IDF_TOOLCHAIN=clang` and its own copy of _sdkconfig_. The normal GCC build in _build/_ is not touched. Only findings in this project's sources and headers are reported.
+The enabled checks and the reasons for disabled ones are listed in _.clang-tidy_ in the root directory.
 
 ## Memory footprint analysis
 _Todo_.
