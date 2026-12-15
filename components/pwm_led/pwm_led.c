@@ -12,6 +12,7 @@
 #define PWM_LED_NUM_MODE        2
 #define PWM_LED_NUM_CHNL        8
 #define DUTY_AT_CFG_TM          0 /*Duty at config time. Always Zero*/
+#define PWM_LED_IO_OWNER        IO_OWNER_PWM_LED
 
 static bool s_initialized = false;
 static bool s_low_speed_clk_sel_initialized = false;
@@ -132,8 +133,8 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
     }
 
     /*Check if claim is fresh and claim the pin*/
-    bool fresh_pin_claim = (io_get_pin_owner(pwm_chnl_cfg->pin) != IO_OWNER_PWM_LED);
-    err = io_claim_pin(pwm_chnl_cfg->pin, IO_OWNER_PWM_LED);
+    bool fresh_pin_claim = (io_get_pin_owner(pwm_chnl_cfg->pin) != PWM_LED_IO_OWNER);
+    err = io_claim_pin(pwm_chnl_cfg->pin, PWM_LED_IO_OWNER);
     if (err != ESP_OK) {
         return err;
     }
@@ -162,7 +163,7 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
 
     gpio_num_t old_pin = s_chnl_pin[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl];
     if (old_pin != GPIO_NUM_NC && old_pin != pwm_chnl_cfg->pin) {
-        io_release_pin(old_pin, IO_OWNER_PWM_LED);
+        io_release_pin(old_pin, PWM_LED_IO_OWNER);
     }
 
     s_chnl_pin[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl] = pwm_chnl_cfg->pin;
@@ -171,7 +172,7 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
 
 fail:
     if (fresh_pin_claim) {
-        io_release_pin(pwm_chnl_cfg->pin, IO_OWNER_PWM_LED);
+        io_release_pin(pwm_chnl_cfg->pin, PWM_LED_IO_OWNER);
     }
     return err;
 }
@@ -211,6 +212,38 @@ esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty)
         ledc_hal_ls_channel_update(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl);
     }
     portEXIT_CRITICAL(&s_pwm_led_lock);
+
+    return ESP_OK;
+}
+
+esp_err_t pwm_led_chnl_deconfig(const pwm_led_chnl_s *pwm_chnl_cfg)
+{
+    esp_err_t err = ESP_OK;
+    if (pwm_chnl_cfg == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (pwm_chnl_cfg->speed_mode >= PWM_LED_NUM_MODE || pwm_chnl_cfg->chnl >= PWM_LED_NUM_CHNL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (pwm_chnl_cfg->pin == GPIO_NUM_NC ||
+        s_chnl_pin[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl] != pwm_chnl_cfg->pin) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    portENTER_CRITICAL(&s_pwm_led_lock);
+    ledc_hal_set_idle_level(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, 0);
+    ledc_hal_set_sig_out_en(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, false);
+    if (pwm_chnl_cfg->speed_mode == PWM_LOW_SPEED_MODE) {
+        ledc_hal_ls_channel_update(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl);
+    }
+    portEXIT_CRITICAL(&s_pwm_led_lock);
+
+    err = io_release_pin(pwm_chnl_cfg->pin, PWM_LED_IO_OWNER);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    s_chnl_pin[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl] = GPIO_NUM_NC;
 
     return ESP_OK;
 }

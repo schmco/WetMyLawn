@@ -159,6 +159,15 @@ static void io_selftest(void)
         .pin = GPIO_NUM_23, .speed_mode = PWM_HIGH_SPEED_MODE, .timer = PWM_TMR_0, .chnl = PWM_CHNL_3, .hpoint = 0};
     check("PWM duty on unconfigured channel: ", pwm_led_set_duty(&PIN_PWM_UNCONFIG_CHNL, 512), ESP_ERR_INVALID_STATE);
 
+    /*deconfigure pwm tests*/
+    check("PWM deconfig: ", pwm_led_chnl_deconfig(&PIN_PWM_LED), ESP_OK);
+    check("Check pin owner after deconfig: ", io_get_pin_owner(PIN_PWM_LED.pin), IO_OWNER_NONE);
+    check("Set duty on deconfigured pin: ", pwm_led_set_duty(&PIN_PWM_LED, 512), ESP_ERR_INVALID_STATE);
+    check("PWM deconfig second time: ", pwm_led_chnl_deconfig(&PIN_PWM_LED), ESP_ERR_INVALID_STATE);
+    check("PWM deconfig pin with unconfigured chanel: ", pwm_led_chnl_deconfig(&PIN_PWM_UNCONFIG_CHNL),
+          ESP_ERR_INVALID_STATE);
+    check("PWM channel re-initialization after deconfig: ", pwm_led_chnl_config(&PIN_PWM_LED), ESP_OK);
+
     printf("---- io/pwm self-test done: %d failure(s) ----\n", s_test_fail);
 }
 

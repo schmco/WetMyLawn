@@ -102,6 +102,16 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg);
  */
 esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty);
 
+/**
+ * Deconfigures a pwm channel: Stops the channel (output LOW) and releases its pin. The timer keeps running.
+ *
+ * @return ESP_OK                 on success
+ *         ESP_ERR_INVALID_ARG    NULL config, invalid mode, invalid channel
+ *         ESP_ERR_INVALID_STATE  channel not configured, configured pin does not match
+ *         ESP_ERR_<io_release_pin()> Return values of io_release_pin()
+ */
+esp_err_t pwm_led_chnl_deconfig(const pwm_led_chnl_s *pwm_chnl_cfg);
+
 #ifdef __cplusplus
 }
 #endif
