@@ -4,8 +4,8 @@
 #include "hal/ledc_periph.h"
 #include "esp_private/periph_ctrl.h"
 #include "esp_private/gpio.h"
+#include "esp_clk_tree.h"
 
-#define APB_CLOCK               80000000
 #define PWM_LED_DIV_NUM_MAX     (0x3FFFF)
 #define PWM_LED_FRACTIONAL_BITS 8
 #define PWM_LED_NUM_TMR         4
@@ -71,19 +71,26 @@ esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_tmr_cfg)
         return ESP_ERR_INVALID_ARG;
     }
 
+    uint32_t src_hz = 0;
+
+    esp_err_t err = esp_clk_tree_src_get_freq_hz(SOC_MOD_CLK_APB, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &src_hz);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    uint32_t div = pwm_led_calc_div(src_hz, pwm_tmr_cfg->pwm_freq_hz, pwm_tmr_cfg->duty_res);
+    if (div == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
     if (pwm_tmr_cfg->speed_mode == PWM_LOW_SPEED_MODE && !s_low_speed_clk_sel_initialized) {
         /*Only necessary if low speed mode is used
         Keep in mind: Only one clock source can be used for low speed timers.
+        APB frequency is read at config time -> timer drifts if DFS changes APB later.
         If APB is used and dynamic frequency scaling or powermanagement is enabled
         the APB Frequency can drop. Consider avoiding it by locking PM or use REF_TICKS*/
         ledc_hal_set_slow_clk_sel(&s_ledc_hal, LEDC_SLOW_CLK_APB);
         s_low_speed_clk_sel_initialized = true;
-    }
-
-    uint32_t src_hz = APB_CLOCK; // APB clock
-    uint32_t div = pwm_led_calc_div(src_hz, pwm_tmr_cfg->pwm_freq_hz, pwm_tmr_cfg->duty_res);
-    if (div == 0) {
-        return ESP_ERR_INVALID_ARG;
     }
 
     ledc_hal_set_clock_divider(&s_ledc_hal, pwm_tmr_cfg->speed_mode, pwm_tmr_cfg->timer, div);
