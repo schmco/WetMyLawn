@@ -48,6 +48,9 @@ CheckOptions:
   # C style: allow `if (err)`, `if (ptr)`, `while (bits)`; still flags bool <-> integer assignments.
   readability-implicit-bool-conversion.AllowIntegerConditions: true
   readability-implicit-bool-conversion.AllowPointerConditions: true
+  # IDF's esp_check.h macros (ESP_RETURN_ON_ERROR, ...) declare a non-const `esp_err_t err_rc_` that this
+  # C++-only check would flag at every call site in main.cpp.
+  misc-const-correctness.AllowedTypes: 'esp_err_t'
 # HeaderFilterRegex is passed by tools/static_check.py (limited to this project's main/ and components/).
 FormatStyle: file
 ...

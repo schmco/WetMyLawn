@@ -6,10 +6,13 @@
 #include "freertos/queue.h"
 #include "io.h"
 #include "pwm_led.h"
+#include "esp_log.h"
+#include "esp_check.h"
 
 #define BTN_DBNC_MS 30
 
 // Setting
+static const char *TAG = "main";
 
 static io_config_s PIN_LED1 = {
     .pin = GPIO_NUM_23,
@@ -199,39 +202,25 @@ static esp_err_t mcu_init(void)
     esp_err_t err = ESP_OK;
     // default state for all pins except do not use pins
     err = io_init();
-    if (err != ESP_OK) {
-        printf("Init configuration unsuccessful with err code %s\n", esp_err_to_name(err));
-        return err;
-    }
-    printf("Configuration successful! Code %s\n", esp_err_to_name(err));
+    ESP_RETURN_ON_ERROR(err, TAG, "Init configuration unsuccessful with err code %s", esp_err_to_name(err));
+    ESP_LOGI(TAG, "IO initialization successful");
 
     // Init GPIO Pins
     err = io_configure_pin_interrupt(&PIN_INTR, 10);
-    if (err != ESP_OK) {
-        printf("Pin configuration unsuccessful with err code %s\n", esp_err_to_name(err));
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "Pin configuration unsuccessful with err code %s", esp_err_to_name(err));
 
     err = io_cfg(&PIN_LED1);
-    if (err != ESP_OK) {
-        printf("Pin configuration unsuccessful with err code %s\n", esp_err_to_name(err));
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "Pin configuration unsuccessful with err code %s", esp_err_to_name(err));
 
     const io_config_s *const relays[] = {&PIN_RLY1, &PIN_RLY2, &PIN_RLY3, &PIN_RLY4};
     for (int i = 0; i < 4; i++) {
         err = io_cfg(relays[i]);
-        if (err != ESP_OK) {
-            printf("Relay pin %d configuration unsuccessful with err code %s\n", relays[i]->pin, esp_err_to_name(err));
-            return err;
-        }
+        ESP_RETURN_ON_ERROR(err, TAG, "Relay pin %d configuration unsuccessful with err code %s", relays[i]->pin,
+                            esp_err_to_name(err));
     }
 
     err = pwm_led_init();
-    if (err != ESP_OK) {
-        printf("PWM initialization unsuccessful with err code %s\n", esp_err_to_name(err));
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "PWM initialization unsuccessful with err code %s", esp_err_to_name(err));
 
     return ESP_OK;
 }
@@ -264,7 +253,7 @@ static void gpio_task_example(void *arg)
 extern "C" void app_main(void)
 {
     if (mcu_init() != ESP_OK) {
-        printf("mcu_init failed, exit application \n");
+        ESP_LOGE(TAG, "mcu_init failed, exit application");
         return;
     }
     io_selftest();

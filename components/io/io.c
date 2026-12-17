@@ -3,7 +3,10 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "soc/gpio_struct.h"
+#include "esp_log.h"
+#include "esp_check.h"
 
+static const char *TAG = "io";
 static QueueHandle_t io_evt_queues[SOC_GPIO_PIN_COUNT] = {NULL};
 static gpio_isr_handle_t io_isr_handl = NULL;
 static bool io_isr_registered = false;
@@ -23,13 +26,10 @@ esp_err_t io_init(void)
         }
 
         err = gpio_reset_pin((gpio_num_t)pin);
-
-        if (err != ESP_OK) {
-            return err;
-        }
+        ESP_RETURN_ON_ERROR(err, TAG, "Reset of pin %d failed", (gpio_num_t)pin);
     }
 
-    return err;
+    return ESP_OK;
 }
 
 /*
@@ -38,39 +38,34 @@ TODO: Implement alternate use modes for pins (ADC, INTR, RTC)
 esp_err_t io_cfg(const io_config_s *config)
 {
     esp_err_t err = ESP_OK;
-    if (config == NULL || !GPIO_IS_VALID_GPIO(config->pin)) {
-        return ESP_ERR_INVALID_ARG; // Pin is not available
-    }
-    if (((1ULL << config->pin) & IO_CFG_RESERVED_MASK)) {
-        return ESP_ERR_NOT_SUPPORTED; // Pin is reserved
-    }
-    if (((1ULL << config->pin) & IO_INPUT_ONLY) && (config->mode & GPIO_MODE_DEF_OUTPUT)) {
-        return ESP_ERR_INVALID_ARG; // Pin is input only, but set to output
-    }
-    if (config->intr_type != GPIO_INTR_DISABLE) {
-        return ESP_ERR_INVALID_ARG; /*Function should never be called directly to configure a interrupt pin.*/
-    }
-    if (io_evt_queues[config->pin] != NULL) {
-        /* Pin has an event queue for an interrupt. Deconfigure first before configuring it (again). */
-        return ESP_ERR_INVALID_STATE;
-    }
+    esp_err_t ret = ESP_OK; /*Necessary for ESP_GOTO_ON_ERROR*/
+    ESP_RETURN_ON_FALSE(config != NULL, ESP_ERR_INVALID_ARG, TAG, "IO config is NULL");
+    ESP_RETURN_ON_FALSE(GPIO_IS_VALID_GPIO(config->pin), ESP_ERR_INVALID_ARG, TAG, "Pin %d is not a valid GPIO",
+                        config->pin);
+    ESP_RETURN_ON_FALSE(!((1ULL << config->pin) & IO_CFG_RESERVED_MASK), ESP_ERR_NOT_SUPPORTED, TAG,
+                        "Pin %d is reserved (JTAG, UART, SPI, Strapping)", config->pin);
+    ESP_RETURN_ON_FALSE(!(((1ULL << config->pin) & IO_INPUT_ONLY) && (config->mode & GPIO_MODE_DEF_OUTPUT)),
+                        ESP_ERR_INVALID_ARG, TAG, "Pin %d is input only but shall be configured as output",
+                        config->pin);
+    ESP_RETURN_ON_FALSE(
+        config->intr_type == GPIO_INTR_DISABLE, ESP_ERR_INVALID_ARG, TAG,
+        "io_cfg() should not be called directly, if pin interrupt is enable. Use io_configure_pin_interrupt instead");
+    ESP_RETURN_ON_FALSE(io_evt_queues[config->pin] == NULL, ESP_ERR_INVALID_STATE, TAG,
+                        "Pin already has an event queue. Deconfigure first before reconfigure the pin.");
 
     bool fresh_pin_claim = (io_get_pin_owner(config->pin) == IO_OWNER_NONE);
     err = io_claim_pin(config->pin, config->owner);
-    if (err != ESP_OK) {
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "Claim of pin %d was not successful with ERROR: %s", config->pin,
+                        esp_err_to_name(err));
 
     err = gpio_reset_pin(config->pin); // reset pin to defined state
-    if (err != ESP_OK) {
-        goto fail;
-    }
+    ESP_GOTO_ON_ERROR(err, fail, TAG, "Reset of pin %d to default state not successful during pin configuration",
+                      config->pin);
+
     esp_gpio_reserve(1ULL << config->pin);
 
     err = gpio_set_direction(config->pin, config->mode); // set the desired direction of the pin
-    if (err != ESP_OK) {
-        goto fail;
-    }
+    ESP_GOTO_ON_ERROR(err, fail, TAG, "Set pin mode %d on pin %d not successful", config->mode, config->pin);
 
     // configure pull up/down resistors
     if (config->pull_up && config->pull_down) {
@@ -82,9 +77,7 @@ esp_err_t io_cfg(const io_config_s *config)
     } else {
         err = gpio_set_pull_mode(config->pin, GPIO_FLOATING);
     }
-    if (err != ESP_OK) {
-        goto fail;
-    }
+    ESP_GOTO_ON_ERROR(err, fail, TAG, "Configure pull up/down mode on pin %d not successful", config->pin);
 
     return ESP_OK;
 
@@ -95,20 +88,17 @@ fail:
         gpio_reset_pin(config->pin); /* defined state, claim stays with owner */
         esp_gpio_reserve(1ULL << config->pin);
     }
-    return err;
+    return ret;
 }
 
 esp_err_t io_claim_pin(gpio_num_t pin, io_owner_e owner)
 {
-    if (!GPIO_IS_VALID_GPIO(pin)) {
-        return ESP_ERR_INVALID_ARG; // Pin does not exist
-    }
-    if (owner == IO_OWNER_NONE || owner == IO_OWNER_UNKNOWN_USER) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if ((1ULL << pin) & IO_CFG_RESERVED_MASK) {
-        return ESP_ERR_NOT_SUPPORTED; // Pin is reserved (UART, SPI flash, JTAG)
-    }
+    ESP_RETURN_ON_FALSE(GPIO_IS_VALID_GPIO(pin), ESP_ERR_INVALID_ARG, TAG, "Pin %d does not exist", pin);
+    ESP_RETURN_ON_FALSE(owner != IO_OWNER_NONE && owner != IO_OWNER_UNKNOWN_USER, ESP_ERR_INVALID_ARG, TAG,
+                        "Owner must be set to the correct module");
+    ESP_RETURN_ON_FALSE(!((1ULL << pin) & IO_CFG_RESERVED_MASK), ESP_ERR_NOT_SUPPORTED, TAG,
+                        "Pin %d is reserved (UART, SPI flash, JTAG, Strapping)", pin);
+
     esp_err_t err = ESP_OK;
     uint64_t bit_mask = 1ULL << pin;
     /* esp_gpio_reserve() sets the bit and returns the mask as it was BEFORE the call.
@@ -128,34 +118,30 @@ esp_err_t io_claim_pin(gpio_num_t pin, io_owner_e owner)
     }
     portEXIT_CRITICAL(&s_io_lock);
 
-    return err;
+    ESP_RETURN_ON_ERROR(
+        err, TAG, "Claim of pin %d failed. Possible reasons: Pin is already owned by other module or unknown owner.",
+        pin);
+    return ESP_OK;
 }
 
 esp_err_t io_release_pin(gpio_num_t pin, io_owner_e owner)
 {
     esp_err_t err = ESP_OK;
     io_owner_e stored_owner;
-    if (!GPIO_IS_VALID_GPIO(pin)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (owner == IO_OWNER_NONE || owner == IO_OWNER_UNKNOWN_USER) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if ((1ULL << pin) & IO_CFG_RESERVED_MASK) {
-        return ESP_ERR_NOT_SUPPORTED; // Never claimed through io, do not touch
-    }
+    ESP_RETURN_ON_FALSE(GPIO_IS_VALID_GPIO(pin), ESP_ERR_INVALID_ARG, TAG, "Pin %d does not exist", pin);
+    ESP_RETURN_ON_FALSE(owner != IO_OWNER_NONE && owner != IO_OWNER_UNKNOWN_USER, ESP_ERR_INVALID_ARG, TAG,
+                        "Owner must be set to the correct module");
+    ESP_RETURN_ON_FALSE(!((1ULL << pin) & IO_CFG_RESERVED_MASK), ESP_ERR_NOT_SUPPORTED, TAG,
+                        "Pin %d was never claimed by module io, do NOT touch!", pin);
 
     portENTER_CRITICAL(&s_io_lock);
     stored_owner = s_pin_owner[pin];
     portEXIT_CRITICAL(&s_io_lock);
-    if (stored_owner != owner) {
-        return ESP_ERR_INVALID_STATE;
-    }
+    ESP_RETURN_ON_FALSE(stored_owner == owner, ESP_ERR_INVALID_STATE, TAG,
+                        "Attempt to release pin %d owned by %d through %d", pin, stored_owner, owner);
 
     err = gpio_reset_pin(pin); /*Also revokes the pin*/
-    if (err != ESP_OK) {
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "Reset of pin %d failed with ERROR: %s", pin, esp_err_to_name(err));
 
     portENTER_CRITICAL(&s_io_lock);
     s_pin_owner[pin] = IO_OWNER_NONE;
@@ -183,15 +169,16 @@ io_owner_e io_get_pin_owner(gpio_num_t pin)
 
 esp_err_t io_set_level(const io_config_s *config, uint8_t gpio_state)
 {
-    if (config == NULL || !GPIO_IS_VALID_OUTPUT_GPIO(config->pin) || !(config->mode & GPIO_MODE_DEF_OUTPUT)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (config->owner == IO_OWNER_NONE || config->owner == IO_OWNER_UNKNOWN_USER) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (s_pin_owner[config->pin] != config->owner) {
-        return ESP_ERR_INVALID_STATE;
-    }
+    ESP_RETURN_ON_FALSE(config != NULL, ESP_ERR_INVALID_ARG, TAG, "IO config is NULL");
+    ESP_RETURN_ON_FALSE(GPIO_IS_VALID_OUTPUT_GPIO(config->pin) && (config->mode & GPIO_MODE_DEF_OUTPUT),
+                        ESP_ERR_INVALID_ARG, TAG, "Pin %d is not a valid output pin, or not configured as output.",
+                        config->pin);
+    ESP_RETURN_ON_FALSE(config->owner != IO_OWNER_NONE && config->owner != IO_OWNER_UNKNOWN_USER, ESP_ERR_INVALID_ARG,
+                        TAG, "Output level must only be set by the owner of the pin");
+    ESP_RETURN_ON_FALSE(s_pin_owner[config->pin] == config->owner, ESP_ERR_INVALID_STATE, TAG,
+                        "Module %d attempts to change output level of pin %d owned by module %d", config->owner,
+                        config->pin, s_pin_owner[config->pin]);
+
     return gpio_set_level(config->pin, gpio_state);
 }
 
@@ -260,28 +247,30 @@ static void IRAM_ATTR io_global_isr(void *arg)
 
 esp_err_t io_configure_pin_interrupt(const io_config_s *config, uint32_t io_evt_queue_length)
 {
-    if (config == NULL || !GPIO_IS_VALID_GPIO(config->pin) || config->intr_type == GPIO_INTR_DISABLE ||
-        !(config->mode & GPIO_MODE_DEF_INPUT)) {
-        return ESP_ERR_INVALID_ARG;
-    }
+    ESP_RETURN_ON_FALSE(config != NULL, ESP_ERR_INVALID_ARG, TAG, "IO config is NULL");
+    ESP_RETURN_ON_FALSE(GPIO_IS_VALID_GPIO(config->pin), ESP_ERR_INVALID_ARG, TAG, "Pin %d is not a valid GPIO.",
+                        config->pin);
+    ESP_RETURN_ON_FALSE(config->intr_type != GPIO_INTR_DISABLE, ESP_ERR_INVALID_ARG, TAG,
+                        "Pin config for pin %d does not contain a valid interrupt type.", config->pin);
+    ESP_RETURN_ON_FALSE(config->mode & GPIO_MODE_DEF_INPUT, ESP_ERR_INVALID_ARG, TAG,
+                        "Pin %d must be defined as input for interrupt configuration", config->pin);
 
     esp_err_t err = ESP_OK;
+    esp_err_t ret = ESP_OK; /*Necessary for ESP_GOTO_ON_ERROR*/
     bool queue_created = false;
     io_config_s base_config = *config;
     base_config.intr_type = GPIO_INTR_DISABLE;
 
     /* Configure the pin. */
     err = io_cfg(&base_config);
-    if (err != ESP_OK) {
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "io configuration of interrupt pin %d failed with ERROR: %s", config->pin,
+                        esp_err_to_name(err));
 
     /* Register ISR if not already done */
     if (!io_isr_registered) {
         err = gpio_isr_register(io_global_isr, NULL, ESP_INTR_FLAG_IRAM, &io_isr_handl);
-        if (err != ESP_OK) {
-            goto fail;
-        }
+        ESP_GOTO_ON_ERROR(err, fail, TAG, "Registration of isr for pin %d failed with ERROR: %s", config->pin,
+                          esp_err_to_name(err));
         io_isr_registered = true;
     }
 
@@ -291,20 +280,21 @@ esp_err_t io_configure_pin_interrupt(const io_config_s *config, uint32_t io_evt_
         io_evt_queues[config->pin] = xQueueCreate(io_evt_queue_length, sizeof(uint32_t));
         if (io_evt_queues[config->pin] == NULL) {
             err = ESP_ERR_NO_MEM;
-            goto fail;
+            ESP_GOTO_ON_ERROR(err, fail, TAG,
+                              "Creation of event queue for pin interrupt of pin %d failed with ERROR: %s", config->pin,
+                              esp_err_to_name(err));
         }
         queue_created = true;
     }
 
     // configure interrupts
     err = gpio_set_intr_type(config->pin, config->intr_type);
-    if (err != ESP_OK) {
-        goto fail;
-    }
+    ESP_GOTO_ON_ERROR(err, fail, TAG,
+                      "Configuration of pin interrupt for pin %d failed while setting interrupt type with ERROR: %s",
+                      config->pin, esp_err_to_name(err));
     err = gpio_intr_enable(config->pin);
-    if (err != ESP_OK) {
-        goto fail;
-    }
+    ESP_GOTO_ON_ERROR(err, fail, TAG, "Enable pin interrupt for pin %d failed with ERROR: %s", config->pin,
+                      esp_err_to_name(err));
 
     return ESP_OK;
 
@@ -316,25 +306,22 @@ fail:
     }
     gpio_set_intr_type(config->pin, GPIO_INTR_DISABLE);
     gpio_intr_disable(config->pin);
-    return err;
+    return ret;
 }
 
 esp_err_t io_deconfigure_pin_interrupt(const io_config_s *config)
 {
-    if (config == NULL || !GPIO_IS_VALID_GPIO(config->pin)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (io_evt_queues[config->pin] == NULL) {
-        return ESP_ERR_INVALID_ARG; /* No Interrupt configured for this pin. */
-    }
+    ESP_RETURN_ON_FALSE(config != NULL, ESP_ERR_INVALID_ARG, TAG, "IO config is NULL");
+    ESP_RETURN_ON_FALSE(GPIO_IS_VALID_GPIO(config->pin), ESP_ERR_INVALID_ARG, TAG, "Pin %d is not a valid GPIO",
+                        config->pin);
+    ESP_RETURN_ON_FALSE(io_evt_queues[config->pin] != NULL, ESP_ERR_INVALID_ARG, TAG,
+                        "No interrupt configured for pin %d", config->pin);
 
     esp_err_t err = ESP_OK;
     QueueHandle_t queue_handle = NULL;
 
     err = io_release_pin(config->pin, config->owner);
-    if (err != ESP_OK) {
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "Release of pin %d failed with ERROR: %s", config->pin, esp_err_to_name(err));
 
     /* TODO: Deleting the queue while a task blocks in io_wait_for_event() on it is UB.
        Possible solution: send a sentinel value (e.g. UINT32_MAX) so waiters can exit
@@ -364,7 +351,7 @@ esp_err_t io_deconfigure_pin_interrupt(const io_config_s *config)
     }
     */
 
-    return err;
+    return ESP_OK;
 }
 
 bool io_wait_for_event(gpio_num_t pin, uint32_t *p_pin_buffer, TickType_t wait_ticks)

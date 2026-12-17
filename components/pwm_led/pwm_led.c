@@ -5,6 +5,8 @@
 #include "esp_private/periph_ctrl.h"
 #include "esp_private/gpio.h"
 #include "esp_clk_tree.h"
+#include "esp_log.h"
+#include "esp_check.h"
 
 #define PWM_LED_DIV_NUM_MAX     (0x3FFFF)
 #define PWM_LED_FRACTIONAL_BITS 8
@@ -18,6 +20,8 @@ typedef struct {
     gpio_num_t pin;       // GPIO_NUM_NC = channel not configured
     pwm_tmr_nmbr_e timer; // valid only if pin != GPIO_NUM_NC
 } pwm_led_chnl_state_s;
+
+static const char *TAG = "pwm_led";
 
 static bool s_initialized = false;
 static bool s_low_speed_clk_sel_initialized = false;
@@ -67,27 +71,23 @@ esp_err_t pwm_led_init(void)
 
 esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_tmr_cfg)
 {
-    if (pwm_tmr_cfg == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!s_initialized) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (pwm_tmr_cfg->speed_mode >= PWM_LED_NUM_MODE || pwm_tmr_cfg->timer >= PWM_LED_NUM_TMR) {
-        return ESP_ERR_INVALID_ARG;
-    }
+    ESP_RETURN_ON_FALSE((pwm_tmr_cfg != NULL), ESP_ERR_INVALID_ARG, TAG, "PWM timer config is NULL");
+    ESP_RETURN_ON_FALSE(s_initialized, ESP_ERR_INVALID_STATE, TAG,
+                        "PWM module not initialized, call pwm_led_init() first");
+    ESP_RETURN_ON_FALSE(pwm_tmr_cfg->speed_mode < PWM_LED_NUM_MODE && pwm_tmr_cfg->timer < PWM_LED_NUM_TMR,
+                        ESP_ERR_INVALID_ARG, TAG, "PWM mode %d or timer number %d out of range",
+                        pwm_tmr_cfg->speed_mode, pwm_tmr_cfg->timer);
 
     uint32_t src_hz = 0;
 
     esp_err_t err = esp_clk_tree_src_get_freq_hz(SOC_MOD_CLK_APB, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &src_hz);
-    if (err != ESP_OK) {
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "APB clock query failed: %s", esp_err_to_name(err));
+    ESP_LOGD(TAG, "PWM source Hz of timer %d = %lu", pwm_tmr_cfg->timer, src_hz);
 
     uint32_t div = pwm_led_calc_div(src_hz, pwm_tmr_cfg->pwm_freq_hz, pwm_tmr_cfg->duty_res);
-    if (div == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
+    ESP_RETURN_ON_FALSE(div != 0, ESP_ERR_INVALID_ARG, TAG, "%lu Hz at %d bit not reachable from %lu Hz source",
+                        pwm_tmr_cfg->pwm_freq_hz, pwm_tmr_cfg->duty_res, src_hz);
+    ESP_LOGD(TAG, "PWM divider of timer %d = %lu", pwm_tmr_cfg->timer, div);
 
     if (pwm_tmr_cfg->speed_mode == PWM_LOW_SPEED_MODE && !s_low_speed_clk_sel_initialized) {
         /*Only necessary if low speed mode is used
@@ -115,23 +115,26 @@ esp_err_t pwm_led_tmr_config(const pwm_led_tmr_s *pwm_tmr_cfg)
 
 esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
 {
-    if (pwm_chnl_cfg == NULL || !GPIO_IS_VALID_OUTPUT_GPIO(pwm_chnl_cfg->pin)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (pwm_chnl_cfg->speed_mode >= PWM_LED_NUM_MODE || pwm_chnl_cfg->timer >= PWM_LED_NUM_TMR ||
-        pwm_chnl_cfg->chnl >= PWM_LED_NUM_CHNL) {
-        return ESP_ERR_INVALID_ARG;
-    }
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg != NULL, ESP_ERR_INVALID_ARG, TAG, "PWM channel config NULL");
+    ESP_RETURN_ON_FALSE(GPIO_IS_VALID_OUTPUT_GPIO(pwm_chnl_cfg->pin), ESP_ERR_INVALID_ARG, TAG,
+                        "Pin %d is not a valid output pin", pwm_chnl_cfg->pin);
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg->speed_mode < PWM_LED_NUM_MODE && pwm_chnl_cfg->timer < PWM_LED_NUM_TMR &&
+                            pwm_chnl_cfg->chnl < PWM_LED_NUM_CHNL,
+                        ESP_ERR_INVALID_ARG, TAG, "PWM mode %d, timer number %d or channel number %d out of range",
+                        pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->timer, pwm_chnl_cfg->chnl);
 
     esp_err_t err = ESP_OK;
+    esp_err_t ret = ESP_OK; /*Necessary for ESP_GOTO_ON_ERROR*/
 
     uint8_t res = s_tmr_res[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->timer];
-    if (res == 0) {
-        return ESP_ERR_INVALID_STATE; /*No Check for s_initialized, since res implies a succesful initialization*/
-    }
-    if (pwm_chnl_cfg->hpoint >= (1u << res)) {
-        return ESP_ERR_INVALID_ARG;
-    }
+    ESP_RETURN_ON_FALSE(res != 0, ESP_ERR_INVALID_STATE, TAG,
+                        "Timer %d is not configured. To configure a channel, pass a configured timer.",
+                        pwm_chnl_cfg->timer);
+    ESP_LOGD(TAG, "PWM Resolution of channel %d = %d", pwm_chnl_cfg->chnl, res);
+
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg->hpoint < (1u << res), ESP_ERR_INVALID_ARG, TAG,
+                        "hpoint %lu exceeds 2^res %lu. Phase shift must be within the resolution.",
+                        pwm_chnl_cfg->hpoint, (uint32_t)(1u << res));
 
     /*Check if another chanel already has the pin*/
     for (uint8_t md = 0; md < PWM_LED_NUM_MODE; md++) {
@@ -139,18 +142,15 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
             if (chnl == pwm_chnl_cfg->chnl && md == pwm_chnl_cfg->speed_mode) {
                 continue;
             }
-            if (s_chnl_state[md][chnl].pin == pwm_chnl_cfg->pin) {
-                return ESP_ERR_INVALID_STATE;
-            }
+            ESP_RETURN_ON_FALSE(s_chnl_state[md][chnl].pin != pwm_chnl_cfg->pin, ESP_ERR_INVALID_STATE, TAG,
+                                "pin %d already used by mode %d channel %d", pwm_chnl_cfg->pin, md, chnl);
         }
     }
 
     /*Check if claim is fresh and claim the pin*/
     bool fresh_pin_claim = (io_get_pin_owner(pwm_chnl_cfg->pin) != PWM_LED_IO_OWNER);
     err = io_claim_pin(pwm_chnl_cfg->pin, PWM_LED_IO_OWNER);
-    if (err != ESP_OK) {
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "Pin claim failed with ERROR: %s", esp_err_to_name(err));
 
     portENTER_CRITICAL(&s_pwm_led_lock);
     ledc_hal_set_hpoint(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, pwm_chnl_cfg->hpoint);
@@ -170,9 +170,8 @@ esp_err_t pwm_led_chnl_config(const pwm_led_chnl_s *pwm_chnl_cfg)
     err = gpio_matrix_output(pwm_chnl_cfg->pin,
                              ledc_periph_signal[0].speed_mode[pwm_chnl_cfg->speed_mode].sig_out_idx[pwm_chnl_cfg->chnl],
                              false, false);
-    if (err != ESP_OK) {
-        goto fail;
-    }
+    ESP_GOTO_ON_ERROR(err, fail, TAG, "GPIO matrix routing to pin %d failed: %s", pwm_chnl_cfg->pin,
+                      esp_err_to_name(err));
 
     gpio_num_t old_pin = s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].pin;
     if (old_pin != GPIO_NUM_NC && old_pin != pwm_chnl_cfg->pin) {
@@ -188,39 +187,34 @@ fail:
     if (fresh_pin_claim) {
         io_release_pin(pwm_chnl_cfg->pin, PWM_LED_IO_OWNER);
     }
-    return err;
+    return ret;
 }
 
 esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty)
 {
-    if (pwm_chnl_cfg == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (pwm_chnl_cfg->speed_mode >= PWM_LED_NUM_MODE || pwm_chnl_cfg->timer >= PWM_LED_NUM_TMR ||
-        pwm_chnl_cfg->chnl >= PWM_LED_NUM_CHNL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (pwm_chnl_cfg->pin == GPIO_NUM_NC ||
-        s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].pin != pwm_chnl_cfg->pin) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    if (s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].timer != pwm_chnl_cfg->timer) {
-        return ESP_ERR_INVALID_STATE;
-    }
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg != NULL, ESP_ERR_INVALID_ARG, TAG, "PWM channel config NULL");
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg->speed_mode < PWM_LED_NUM_MODE && pwm_chnl_cfg->timer < PWM_LED_NUM_TMR &&
+                            pwm_chnl_cfg->chnl < PWM_LED_NUM_CHNL,
+                        ESP_ERR_INVALID_ARG, TAG, "PWM mode %d, timer number %d or channel number %d out of range",
+                        pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->timer, pwm_chnl_cfg->chnl);
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg->pin != GPIO_NUM_NC &&
+                            s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].pin == pwm_chnl_cfg->pin,
+                        ESP_ERR_INVALID_STATE, TAG,
+                        "Config must contain the same pin as configured. Stored pin: %d, passed pin: %d",
+                        s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].pin, pwm_chnl_cfg->pin);
+    ESP_RETURN_ON_FALSE(s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].timer == pwm_chnl_cfg->timer,
+                        ESP_ERR_INVALID_STATE, TAG, "passed timer %d must match configured timer %d",
+                        pwm_chnl_cfg->timer, s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].timer);
 
     uint8_t res = s_tmr_res[pwm_chnl_cfg->speed_mode][s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].timer];
-    if (res == 0) {
-        /*
-         * res = 0 not possible, since a configured channel requires a configured timer. kept as defensive check.
-         * No check for s_initialized, since res implies a successful initialization
-         */
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (duty > (1u << res)) {
-        return ESP_ERR_INVALID_ARG; /*2^res allowed -> 100% duty*/
-    }
+    /*
+     * res = 0 not possible, since a configured channel requires a configured timer. kept as invariant check.
+     * No check for s_initialized, since res implies a successful initialization
+     */
+    assert(res != 0);
+
+    ESP_RETURN_ON_FALSE(duty <= (1u << res), ESP_ERR_INVALID_ARG, TAG, "duty %lu > max %lu", duty,
+                        (uint32_t)(1u << res)); /*2^res allowed -> 100% duty*/
 
     portENTER_CRITICAL(&s_pwm_led_lock);
     ledc_hal_set_duty_int_part(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, duty);
@@ -240,19 +234,18 @@ esp_err_t pwm_led_set_duty(const pwm_led_chnl_s *pwm_chnl_cfg, uint32_t duty)
 esp_err_t pwm_led_chnl_deconfig(const pwm_led_chnl_s *pwm_chnl_cfg)
 {
     esp_err_t err = ESP_OK;
-    if (pwm_chnl_cfg == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (pwm_chnl_cfg->speed_mode >= PWM_LED_NUM_MODE || pwm_chnl_cfg->chnl >= PWM_LED_NUM_CHNL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (pwm_chnl_cfg->pin == GPIO_NUM_NC ||
-        s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].pin != pwm_chnl_cfg->pin) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].timer != pwm_chnl_cfg->timer) {
-        return ESP_ERR_INVALID_STATE;
-    }
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg != NULL, ESP_ERR_INVALID_ARG, TAG, "PWM channel config NULL");
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg->speed_mode < PWM_LED_NUM_MODE && pwm_chnl_cfg->chnl < PWM_LED_NUM_CHNL,
+                        ESP_ERR_INVALID_ARG, TAG, "PWM mode %d or channel number %d out of range",
+                        pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl);
+    ESP_RETURN_ON_FALSE(pwm_chnl_cfg->pin != GPIO_NUM_NC &&
+                            s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].pin == pwm_chnl_cfg->pin,
+                        ESP_ERR_INVALID_STATE, TAG,
+                        "Config must contain the same pin as configured. Stored pin: %d, passed pin: %d",
+                        s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].pin, pwm_chnl_cfg->pin);
+    ESP_RETURN_ON_FALSE(s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].timer == pwm_chnl_cfg->timer,
+                        ESP_ERR_INVALID_STATE, TAG, "passed timer %d must match configured timer %d",
+                        pwm_chnl_cfg->timer, s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].timer);
 
     portENTER_CRITICAL(&s_pwm_led_lock);
     ledc_hal_set_idle_level(&s_ledc_hal, pwm_chnl_cfg->speed_mode, pwm_chnl_cfg->chnl, 0);
@@ -263,9 +256,7 @@ esp_err_t pwm_led_chnl_deconfig(const pwm_led_chnl_s *pwm_chnl_cfg)
     portEXIT_CRITICAL(&s_pwm_led_lock);
 
     err = io_release_pin(pwm_chnl_cfg->pin, PWM_LED_IO_OWNER);
-    if (err != ESP_OK) {
-        return err;
-    }
+    ESP_RETURN_ON_ERROR(err, TAG, "Release of pin %d not successful", pwm_chnl_cfg->pin);
 
     s_chnl_state[pwm_chnl_cfg->speed_mode][pwm_chnl_cfg->chnl].pin = GPIO_NUM_NC;
 
