@@ -1,0 +1,9 @@
+#
+# Project specific default values for assert, log, build etc.
+#
+# Board specific settings
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+#
+# Log settings
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
