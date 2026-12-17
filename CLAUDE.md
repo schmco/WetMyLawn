@@ -19,6 +19,8 @@ idf.py -p COM6 flash monitor   # ESP-Prog: COM6 = program/UART0 console, COM5 = 
 idf.py menuconfig          # sdkconfig is gitignored
 ```
 
+Project defaults live in `sdkconfig.defaults` (flash size 4 MB, log level Info, maximum log level Debug). They only apply to options not yet in `sdkconfig`: after changing the defaults, delete `sdkconfig` and rebuild to regenerate it. Settings that must be reproducible go into `sdkconfig.defaults`, not only into menuconfig.
+
 Flashing: the ESP-Prog's auto-reset into download mode does not work on this board. Hold IO0 manually during `flash`; a reset/error message at the end of flashing is expected. Serial console (printf, UART0 on GPIO 1/3) is readable on COM6; opening the port resets the board. From a non-TTY shell read it with pyserial instead of `idf.py monitor`.
 
 Debugging: OpenOCD with `interface/ftdi/esp_ftdi.cfg` + `target/esp32.cfg` (ESP-Prog JTAG).
@@ -54,3 +56,17 @@ No tests or memory-footprint tooling exist yet (README sections are `_Todo_`).
 
 - Commit messages: [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (`feat:`, `fix:`, `docs:` …).
 - Workflow per change: feature branch → build → flash & test on target → static analysis → format (clang-format) → commit → push → PR → merge.
+
+### Error handling and logging
+Uses ESP-IDF's `esp_log.h` and `esp_check.h` directly (no own wrapper component). IDF style: drivers log their errors.
+- One `static const char *TAG = "<component>";` per file, lowercase component name (`"io"`, `"pwm_led"`, `"main"`). The tag is also the key for `esp_log_level_set()`.
+- Caller errors (bad argument, wrong state): `ESP_RETURN_ON_FALSE(<condition that must be true>, ESP_ERR_..., TAG, "...")`. Write the positive condition, never a negated old `if`.
+- Errors from called functions: store the result in `err`, then `ESP_RETURN_ON_ERROR(err, TAG, "...: %s", esp_err_to_name(err))`. `err` always holds the callee's result, also when it is written inside a critical section and checked after it.
+- Cleanup paths: `ESP_GOTO_ON_ERROR` / `ESP_GOTO_ON_FALSE` with a local `esp_err_t ret = ESP_OK;` (the macro writes the hard-coded name `ret`); `fail:` cleans up and `return ret;`. Every jump to `fail:` must go through one of these macros, a plain `goto fail` would return `ESP_OK`. Don't log again at `fail:`, the macro already did.
+- `assert()` only for internal invariants a caller cannot trigger (e.g. timer resolution of an already configured channel). Anything a caller can cause returns an error code.
+- `ESP_ERROR_CHECK()` (aborts) only in application code for must-succeed init, never in drivers.
+- Levels: `E` failures, `W` recoverable/odd, `I` milestones (sparingly), `D` computed details (clock, divider, resolution).
+- Messages: no trailing `\n` (ESP_LOG adds it); the macros already prefix function and line, so say *what* failed and include the values. Format strings are **not** type-checked by the compiler here: count arguments, use `esp_err_to_name()` for `%s`, cast to `uint32_t` for `%lu`.
+- Never log in an ISR (use the `*_ISR` macro variants or `ESP_DRAM_LOGx` if unavoidable) or inside `portENTER_CRITICAL` (log before or after).
+- `.clang-tidy` allows `esp_err_t` in `misc-const-correctness` because the esp_check macros declare a non-const `err_rc_`.
+- The temporary self-test output in `main.cpp` (`check()`) stays on `printf` until the test setup replaces it.
