@@ -55,7 +55,7 @@ No tests or memory-footprint tooling exist yet (README sections are `_Todo_`).
 ## Conventions
 
 - Commit messages: [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) (`feat:`, `fix:`, `docs:` …).
-- Workflow per change: feature branch → build → flash & test on target → static analysis → format (clang-format) → commit → push → PR → merge.
+- Workflow per change: feature branch → build → flash & test on target → static analysis → format (clang-format) → commit → push → PR → squash merge (WIP commits used to sync between machines are allowed on feature branches).
 
 ### Error handling and logging
 Uses ESP-IDF's `esp_log.h` and `esp_check.h` directly (no own wrapper component). IDF style: drivers log their errors.
